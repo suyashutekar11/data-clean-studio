@@ -114,3 +114,4 @@ def render_async_boundary(
     # Success State: Execute Content
     if content_callback:
         content_callback()
+

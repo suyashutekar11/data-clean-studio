@@ -53,7 +53,7 @@ def detect_primary_key(
 
     try:
         inspector = inspect(engine)
-
+        
         # Verify table exists in the schema
         tables = inspector.get_table_names(schema=database)
         if table_name not in tables:

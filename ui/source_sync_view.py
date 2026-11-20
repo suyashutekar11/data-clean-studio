@@ -407,7 +407,7 @@ def render_source_sync_view(
                     pk_str = ", ".join(f"{k}={v}" for k, v in chg.get("record_pk", {}).items())
                     chg_type = chg.get("change_type")
                     cols_str = ", ".join(chg.get("changed_columns", [])) if chg.get("changed_columns") else "-"
-
+                    
                     old_v = chg.get("old_values") or {}
                     new_v = chg.get("new_values") or {}
 

@@ -70,3 +70,4 @@ LOADING_CSS_VARS = f"""
     --dc-status-connecting-border: rgba(251, 191, 36, 0.35);
 }}
 """
+

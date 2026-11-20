@@ -169,7 +169,7 @@ def test_scenario_e2e_full_lifecycle(mysql_engine):
             conn.execute(text(f"DROP TABLE IF EXISTS `{db_name}`.`{snap_table}`"))
             conn.execute(text(f"DROP TABLE IF EXISTS `{db_name}`.`{ws_table}`"))
             conn.execute(text(f"DROP TABLE IF EXISTS `{db_name}`.`{src_table}`"))
-
+            
             # Create source table with 100 records
             conn.execute(text(f"""
                 CREATE TABLE `{db_name}`.`{src_table}` (
@@ -347,7 +347,7 @@ def test_scenario_composite_primary_key(mysql_engine):
         # 3. Insert record with composite PK
         with engine.connect() as conn:
             conn.execute(text(f"""
-                INSERT INTO `{db_name}`.`{src_table}`
+                INSERT INTO `{db_name}`.`{src_table}` 
                 (`employee_id`, `project_id`, `employee_name`, `project_name`, `department`, `salary`)
                 VALUES (999, 888, 'Composite Test User', 'Project Omega', 'QA', 75000.00)
             """))
@@ -364,7 +364,7 @@ def test_scenario_composite_primary_key(mysql_engine):
         # 4. Update the composite record
         with engine.connect() as conn:
             conn.execute(text(f"""
-                UPDATE `{db_name}`.`{src_table}`
+                UPDATE `{db_name}`.`{src_table}` 
                 SET `salary` = 82000.00
                 WHERE `employee_id` = 999 AND `project_id` = 888
             """))
@@ -563,3 +563,4 @@ def test_cumulative_pending_apply_and_restart_cycle(mysql_engine):
             conn.execute(text(f"DROP TABLE IF EXISTS `{db_name}`.`{src_table}`"))
             conn.commit()
         engine.dispose()
+

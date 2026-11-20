@@ -546,3 +546,4 @@ def render_hero_welcome() -> None:
 
     with col_hero_right:
         components.html(get_interactive_3d_database_html(), height=520, scrolling=False)
+

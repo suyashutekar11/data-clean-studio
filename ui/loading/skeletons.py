@@ -42,7 +42,7 @@ def render_skeleton_text(
         w = widths[i] if widths and i < len(widths) else default_widths[i % len(default_widths)]
         mb = "8px" if i < lines - 1 else "0"
         items.append(f'<div class="dc-skeleton dc-skel-line" style="width: {w}; height: 13px; margin-bottom: {mb};" aria-hidden="true"></div>')
-
+    
     markup = f'<div class="dc-skel-text-group" aria-hidden="true">{"".join(items)}</div>'
     if as_string:
         return markup
@@ -101,7 +101,7 @@ def render_skeleton_table(
 ) -> Optional[str]:
     """Renders a table skeleton matching render_data_table() layout (sticky header, row height 44px)."""
     title_markup = '<div class="dc-skeleton" style="width: 25%; height: 18px; margin-bottom: 14px;" aria-hidden="true"></div>' if title else ""
-
+    
     # Headers
     ths = []
     for _ in range(cols):
@@ -178,3 +178,4 @@ def render_skeleton_avatar(
         return markup
     render_html(markup)
     return None
+

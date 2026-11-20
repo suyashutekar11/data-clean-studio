@@ -3651,8 +3651,8 @@ with st.sidebar:
             password = st.text_input(
                 "Password",
                 type="password",
-                value="",
-                placeholder="Enter your database password",
+                value="Suyash@para9",
+                placeholder="(default: Suyash@para9)",
                 key="sb_pass_input",
             )
             with st.expander("Advanced Options", expanded=False):
@@ -3823,7 +3823,7 @@ with st.sidebar:
         password = st.text_input(
             "Password",
             type="password",
-            value=st.session_state.conn_config.get("password", ""),
+            value=st.session_state.conn_config.get("password", "Suyash@para9"),
             placeholder="Enter your database password",
             key="sb_pass_input_main",
         )

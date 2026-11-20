@@ -144,3 +144,4 @@ def render_overlay_loader(
         return markup
     render_html(markup)
     return None
+

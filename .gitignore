@@ -4,7 +4,11 @@ __pycache__/
 *.pyd
 .pytest_cache/
 .env
-.env.example
+.env.*
+*.env
+*.env.*
+.streamlit/secrets.toml
+*.log
 
 .planning/
 
@@ -13,12 +17,3 @@ AGENTS.md
 DataClean_Studio_Project_Documentation.docx
 create_presentation_doc.py
 SVG/
-.vscode/
-
-# Exclude MD reports and presentation files (not part of core code)
-*.md
-*.docx
-*.txt
-*.env
-*.env.*
-.streamlit/secrets.toml
