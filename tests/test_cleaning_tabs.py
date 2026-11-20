@@ -148,16 +148,16 @@ def test_get_tabs_help_overlay_html_structure_and_accessibility():
 
 def test_render_cleaning_tabs_session_state_and_query_params():
     """Verify render_cleaning_tabs initializes session state and syncs correctly."""
-    with patch("streamlit.radio", return_value="✂️ Whitespace Cleaning") as mock_radio, \
+    with patch("streamlit.radio", return_value="Whitespace Cleaning") as mock_radio, \
          patch("streamlit.markdown") as mock_md:
         
-        st.session_state.workspace_sub_tab = "🏠 Cleaning Hub"
-        st.session_state._ws_sub_radio = "🏠 Cleaning Hub"
+        st.session_state.workspace_sub_tab = "Cleaning Hub"
+        st.session_state._ws_sub_radio = "Cleaning Hub"
 
         selected = render_cleaning_tabs()
 
-        assert selected == "✂️ Whitespace Cleaning"
-        assert st.session_state.workspace_sub_tab == "✂️ Whitespace Cleaning"
+        assert selected == "Whitespace Cleaning"
+        assert st.session_state.workspace_sub_tab == "Whitespace Cleaning"
         mock_radio.assert_called_once()
 
 

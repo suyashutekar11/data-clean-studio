@@ -250,7 +250,10 @@ def test_test_gemini_connection_success():
     mock_client = MagicMock()
     mock_client.models.generate_content.return_value = mock_resp
 
-    with patch("google.genai.Client", return_value=mock_client):
+    mock_genai = MagicMock()
+    mock_genai.Client.return_value = mock_client
+
+    with patch.dict("sys.modules", {"google.genai": mock_genai}):
         ok, msg = perform_test_ai_connection(cfg, timeout=5.0)
         assert ok is True
         assert "Connection verified" in msg
@@ -327,7 +330,7 @@ def test_ai_assistant_card_in_cleaning_hub():
     assert len(ai_mods) == 1
     mod = ai_mods[0]
     assert mod["title"] == "AI Assistant"
-    assert mod["name"] == "🤖 AI Assistant"
+    assert mod["name"] == "AI Assistant"
     assert mod["icon"] == "bot"
     assert mod["description"] == "Connect your AI model and chat with an intelligent assistant."
     assert mod["tooltip"] == "Connect your AI model and chat with an intelligent assistant."

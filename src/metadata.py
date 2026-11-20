@@ -4,6 +4,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.exc import SQLAlchemyError
 import pandas as pd
 import logging
+from src.internal_tables import filter_user_tables
 
 logger = logging.getLogger(__name__)
 
@@ -36,6 +37,14 @@ class MySQLMetadataInspector:
         except SQLAlchemyError as e:
             logger.error(f"Error fetching tables for database '{database}': {str(e)}")
             raise RuntimeError(f"Failed to retrieve tables for database '{database}': {str(e)}")
+
+    @staticmethod
+    def get_user_tables(engine: Engine, database: str) -> List[str]:
+        """Return selectable user tables, excluding registered internal tables.
+
+        Backend services that need full database access should use get_tables().
+        """
+        return filter_user_tables(MySQLMetadataInspector.get_tables(engine, database))
 
     @staticmethod
     def get_table_schema(engine: Engine, database: str, table_name: str) -> List[Dict[str, Any]]:

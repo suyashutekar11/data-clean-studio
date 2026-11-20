@@ -4,6 +4,7 @@ tests/test_ai_column_recommender.py
 """
 
 import json
+from typing import Dict, Any, List, Optional
 from unittest.mock import MagicMock, patch
 import pytest
 

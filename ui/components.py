@@ -591,3 +591,26 @@ def render_module_header(
         """
     )
     return clicked
+
+
+# ─────────────────────────────────────────────────────────────
+# 11. Re-exported Loading System & Skeletons
+# ─────────────────────────────────────────────────────────────
+from ui.loading.skeletons import (
+    render_skeleton,
+    render_skeleton_text,
+    render_skeleton_card,
+    render_skeleton_table,
+    render_skeleton_metrics,
+    render_skeleton_chart,
+    render_skeleton_avatar,
+)
+from ui.loading.overlay import (
+    render_section_loader,
+    render_overlay_loader,
+    get_spinner_svg,
+)
+from ui.loading.async_boundary import (
+    render_async_boundary,
+    AsyncState,
+)

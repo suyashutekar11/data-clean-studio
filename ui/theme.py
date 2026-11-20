@@ -632,14 +632,31 @@ button[key*="back_to_hub" i]:hover,
 }
 
 /* Teardown Workspace Buttons (Strictly Red & White for Safety Tests) */
+div[class*="st-key-teardown_ws_btn_from_source"] .stButton > button,
+div[class*="st-key-teardown_ws_btn_from_source"] button[kind="primary"],
 div[class*="st-key-teardown_ws_btn_from_source"] button,
+div[class*="st-key-hub_teardown_confirm_btn"] .stButton > button,
+div[class*="st-key-hub_teardown_confirm_btn"] button[kind="primary"],
 div[class*="st-key-hub_teardown_confirm_btn"] button,
+div[class*="st-key-del_single_ws_btn"] .stButton > button,
+div[class*="st-key-del_single_ws_btn"] button[kind="primary"],
 div[class*="st-key-del_single_ws_btn"] button,
+div[class*="st-key-del_multi_ws_btn"] .stButton > button,
+div[class*="st-key-del_multi_ws_btn"] button[kind="primary"],
 div[class*="st-key-del_multi_ws_btn"] button,
+div[class*="st-key-del_all_tbl_ws_btn"] .stButton > button,
+div[class*="st-key-del_all_tbl_ws_btn"] button[kind="primary"],
 div[class*="st-key-del_all_tbl_ws_btn"] button,
+div[class*="st-key-ws_view_del_single_btn"] .stButton > button,
+div[class*="st-key-ws_view_del_single_btn"] button[kind="primary"],
 div[class*="st-key-ws_view_del_single_btn"] button,
+div[class*="st-key-ws_view_del_multi_btn"] .stButton > button,
+div[class*="st-key-ws_view_del_multi_btn"] button[kind="primary"],
 div[class*="st-key-ws_view_del_multi_btn"] button,
+div[class*="st-key-ws_view_del_all_btn"] .stButton > button,
+div[class*="st-key-ws_view_del_all_btn"] button[kind="primary"],
 div[class*="st-key-ws_view_del_all_btn"] button {
+    background: #DC2626 !important;
     background-color: #DC2626 !important;
     color: #FFFFFF !important;
     border: 1px solid #B91C1C !important;
@@ -647,14 +664,31 @@ div[class*="st-key-ws_view_del_all_btn"] button {
     text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35) !important;
     box-shadow: 0 2px 4px rgba(220, 38, 38, 0.25) !important;
 }
+div[class*="st-key-teardown_ws_btn_from_source"] .stButton > button:hover,
+div[class*="st-key-teardown_ws_btn_from_source"] button[kind="primary"]:hover,
 div[class*="st-key-teardown_ws_btn_from_source"] button:hover,
+div[class*="st-key-hub_teardown_confirm_btn"] .stButton > button:hover,
+div[class*="st-key-hub_teardown_confirm_btn"] button[kind="primary"]:hover,
 div[class*="st-key-hub_teardown_confirm_btn"] button:hover,
+div[class*="st-key-del_single_ws_btn"] .stButton > button:hover,
+div[class*="st-key-del_single_ws_btn"] button[kind="primary"]:hover,
 div[class*="st-key-del_single_ws_btn"] button:hover,
+div[class*="st-key-del_multi_ws_btn"] .stButton > button:hover,
+div[class*="st-key-del_multi_ws_btn"] button[kind="primary"]:hover,
 div[class*="st-key-del_multi_ws_btn"] button:hover,
+div[class*="st-key-del_all_tbl_ws_btn"] .stButton > button:hover,
+div[class*="st-key-del_all_tbl_ws_btn"] button[kind="primary"]:hover,
 div[class*="st-key-del_all_tbl_ws_btn"] button:hover,
+div[class*="st-key-ws_view_del_single_btn"] .stButton > button:hover,
+div[class*="st-key-ws_view_del_single_btn"] button[kind="primary"]:hover,
 div[class*="st-key-ws_view_del_single_btn"] button:hover,
+div[class*="st-key-ws_view_del_multi_btn"] .stButton > button:hover,
+div[class*="st-key-ws_view_del_multi_btn"] button[kind="primary"]:hover,
 div[class*="st-key-ws_view_del_multi_btn"] button:hover,
+div[class*="st-key-ws_view_del_all_btn"] .stButton > button:hover,
+div[class*="st-key-ws_view_del_all_btn"] button[kind="primary"]:hover,
 div[class*="st-key-ws_view_del_all_btn"] button:hover {
+    background: #B91C1C !important;
     background-color: #B91C1C !important;
     border-color: #991B1B !important;
     color: #FFFFFF !important;
@@ -1512,9 +1546,265 @@ a.bc-item:hover {
     align-items: center !important;
     justify-content: center !important;
 }
+
+/* ── 14. SOURCE SELECTION & CLEANING WORKSPACE REDESIGN (PHASE 1) ── */
+div.st-key-source_selection_block {
+    margin-bottom: 4px !important;
+}
+div.st-key-source_selection_block div[data-baseweb="select"] > div {
+    background: #FFFFFF !important;
+    border: 1px solid #CBD5E1 !important;
+    border-radius: 10px !important;
+    min-height: 42px !important;
+    height: 42px !important;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.02) !important;
+    transition: all 0.15s ease !important;
+}
+div.st-key-source_selection_block div[data-baseweb="select"]:hover > div {
+    border-color: #14B8A6 !important;
+}
+div.st-key-source_selection_block label p {
+    font-size: 13px !important;
+    font-weight: 600 !important;
+    color: #334155 !important;
+    margin-bottom: 4px !important;
+}
+
+/* Source Table Information Strip */
+.source-table-info-strip {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    background: #E6F8F6 !important;
+    border: 1px solid #99F6E4 !important;
+    border-radius: 10px !important;
+    padding: 8px 16px !important;
+    margin: 8px 0 16px 0 !important;
+    box-shadow: 0 1px 2px rgba(13, 148, 136, 0.04) !important;
+}
+.source-info-left {
+    display: flex !important;
+    align-items: center !important;
+    gap: 8px !important;
+    font-size: 13px !important;
+}
+.source-label {
+    font-weight: 600 !important;
+    color: #0F766E !important;
+}
+.source-dot {
+    color: #14B8A6 !important;
+    font-weight: bold !important;
+}
+.source-name {
+    font-family: 'JetBrains Mono', 'SFMono-Regular', Consolas, monospace !important;
+    font-size: 13px !important;
+    font-weight: 700 !important;
+    color: #0F172A !important;
+}
+.readonly-badge {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 4px !important;
+    background: rgba(241, 245, 249, 0.95) !important;
+    border: 1px solid #CBD5E1 !important;
+    border-radius: 9999px !important;
+    padding: 3px 10px !important;
+    font-size: 11px !important;
+    font-weight: 700 !important;
+    color: #475569 !important;
+    letter-spacing: 0.04em !important;
+    text-transform: uppercase !important;
+}
+
+/* Active Cleaning Workspace Container */
+div.st-key-source_ws_active_card,
+div.st-key-source_ws_inactive_card,
+div.st-key-ws_active_container,
+div.st-key-ws_inactive_container {
+    background: #FFFFFF !important;
+    border: 1px solid #D0E1FD !important;
+    border-radius: 12px !important;
+    padding: 10px 18px !important;
+    box-shadow: 0 1px 3px rgba(37, 99, 235, 0.04) !important;
+    margin-bottom: 24px !important;
+}
+div.st-key-source_ws_active_card [data-testid="stHorizontalBlock"],
+div.st-key-source_ws_inactive_card [data-testid="stHorizontalBlock"],
+div.st-key-ws_active_container [data-testid="stHorizontalBlock"],
+div.st-key-ws_inactive_container [data-testid="stHorizontalBlock"] {
+    align-items: center !important;
+}
+.ws-active-inner {
+    display: flex !important;
+    align-items: center !important;
+    gap: 16px !important;
+    flex-wrap: wrap !important;
+}
+.ws-status-box {
+    display: flex !important;
+    align-items: center !important;
+    gap: 7px !important;
+}
+.ws-status-dot {
+    width: 8px !important;
+    height: 8px !important;
+    border-radius: 50% !important;
+    background: #10B981 !important;
+}
+.ws-status-text {
+    font-size: 13px !important;
+    font-weight: 700 !important;
+    color: #166534 !important;
+}
+.ws-status-dot-inactive {
+    width: 8px !important;
+    height: 8px !important;
+    border-radius: 50% !important;
+    background: #94A3B8 !important;
+}
+.ws-status-text-inactive {
+    font-size: 13px !important;
+    font-weight: 700 !important;
+    color: #475569 !important;
+}
+.ws-desc-text {
+    font-size: 13px !important;
+    color: #64748B !important;
+    font-weight: 400 !important;
+}
+.ws-id-pill {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 8px !important;
+    background: #F1F5F9 !important;
+    border: 1px solid #E2E8F0 !important;
+    border-radius: 6px !important;
+    padding: 4px 10px !important;
+    font-family: 'JetBrains Mono', 'SFMono-Regular', Consolas, monospace !important;
+    font-size: 12.5px !important;
+    font-weight: 600 !important;
+    color: #0F172A !important;
+}
+.ws-copy-btn {
+    background: transparent !important;
+    border: none !important;
+    cursor: pointer !important;
+    color: #64748B !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 4px !important;
+    padding: 2px 4px !important;
+    border-radius: 4px !important;
+    transition: all 0.15s ease !important;
+}
+.ws-copy-btn:hover {
+    color: #0F172A !important;
+    background: #E2E8F0 !important;
+}
+.ws-copied-badge {
+    display: none;
+    font-size: 11px !important;
+    font-weight: 700 !important;
+    color: #0D9488 !important;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
+}
+.ws-copy-btn.copied .ws-copied-badge {
+    display: inline-block !important;
+}
+.ws-copy-btn.copied .ws-copy-icon {
+    display: none !important;
+}
+.ws-copy-btn.copied {
+    background: #CCFBF1 !important;
+    color: #0F766E !important;
+}
+
+/* Create Cleaning Workspace Teal Button */
+div[class*="st-key-create_ws_btn_from_source"] button,
+div[class*="st-key-create_ws_btn_from_source"] button[kind="primary"],
+div[class*="st-key-create_ws_btn_from_source"] button[kind="secondary"],
+div[class*="st-key-create_ws_btn_from_source"] .stButton > button,
+div[class*="st-key-ws_view_create_btn"] button,
+div[class*="st-key-ws_view_create_btn"] button[kind="primary"],
+div[class*="st-key-ws_view_create_btn"] button[kind="secondary"],
+div[class*="st-key-ws_view_create_btn"] .stButton > button {
+    background: #0D9488 !important;
+    background-color: #0D9488 !important;
+    border: 1px solid #0F766E !important;
+    color: #FFFFFF !important;
+    border-radius: 8px !important;
+    font-weight: 600 !important;
+    box-shadow: 0 1px 2px rgba(13, 148, 136, 0.2) !important;
+    transition: all 0.15s ease !important;
+    white-space: nowrap !important;
+}
+div[class*="st-key-create_ws_btn_from_source"] button:hover,
+div[class*="st-key-create_ws_btn_from_source"] button[kind="primary"]:hover,
+div[class*="st-key-create_ws_btn_from_source"] button[kind="secondary"]:hover,
+div[class*="st-key-create_ws_btn_from_source"] .stButton > button:hover,
+div[class*="st-key-ws_view_create_btn"] button:hover,
+div[class*="st-key-ws_view_create_btn"] button[kind="primary"]:hover,
+div[class*="st-key-ws_view_create_btn"] button[kind="secondary"]:hover,
+div[class*="st-key-ws_view_create_btn"] .stButton > button:hover {
+    background: #0F766E !important;
+    background-color: #0F766E !important;
+    border-color: #115E59 !important;
+    color: #FFFFFF !important;
+    transform: translateY(-1px) !important;
+    box-shadow: 0 3px 6px rgba(13, 148, 136, 0.25) !important;
+}
+
+/* Modal Dialog Teardown Confirm Button */
+div[class*="st-key-td_modal_confirm"] button,
+div[class*="st-key-td_modal_confirm"] button[kind="primary"],
+div[class*="st-key-td_modal_confirm"] .stButton > button {
+    background: #DC2626 !important;
+    background-color: #DC2626 !important;
+    border: 1px solid #B91C1C !important;
+    color: #FFFFFF !important;
+    border-radius: 8px !important;
+    font-weight: 600 !important;
+    box-shadow: 0 1px 2px rgba(220, 38, 38, 0.2) !important;
+    transition: all 0.15s ease !important;
+    white-space: nowrap !important;
+}
+div[class*="st-key-td_modal_confirm"] button:hover,
+div[class*="st-key-td_modal_confirm"] button[kind="primary"]:hover,
+div[class*="st-key-td_modal_confirm"] .stButton > button:hover {
+    background: #B91C1C !important;
+    background-color: #B91C1C !important;
+    border-color: #991B1B !important;
+    color: #FFFFFF !important;
+    transform: translateY(-1px) !important;
+    box-shadow: 0 3px 6px rgba(220, 38, 38, 0.25) !important;
+}
+
+/* Empty Workspace Container */
+div.st-key-ws_empty_container {
+    background: #FFFFFF !important;
+    border: 1px solid #D0E1FD !important;
+    border-radius: 12px !important;
+    padding: 16px 20px !important;
+    box-shadow: 0 1px 3px rgba(37, 99, 235, 0.04) !important;
+    margin-bottom: 24px !important;
+}
 """
     if bg_b64:
         css = css.replace("__BG_IMAGE_PLACEHOLDER__", f"data:image/png;base64,{bg_b64}")
     else:
         css = css.replace('background-image: url("__BG_IMAGE_PLACEHOLDER__") !important;', "background: var(--bg-gradient) !important;")
+
+    try:
+        from ui.schema_inspection_view import get_schema_inspection_css
+        css += "\n" + get_schema_inspection_css()
+    except Exception:
+        pass
+
+    try:
+        from ui.data_quality_profile_view import get_data_quality_profile_css
+        css += "\n" + get_data_quality_profile_css()
+    except Exception:
+        pass
+
     return css

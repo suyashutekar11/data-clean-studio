@@ -55,6 +55,24 @@ from ui.components import render_html, render_module_header, render_alert
 from ui.icons import get_icon_svg
 
 
+def safe_rerun() -> None:
+    """Debounced wrapper around safe_rerun() to prevent React DOM removeChild errors."""
+    if st.session_state.get("_rerun_pending", False):
+        return
+    now = time.time()
+    last = st.session_state.get("_last_rerun_time", 0.0)
+    if now - last < 0.5:
+        return
+    st.session_state._last_rerun_time = now
+    st.session_state._rerun_pending = True
+    try:
+        st.rerun()
+    except Exception:
+        pass
+    finally:
+        st.session_state._rerun_pending = False
+
+
 CATEGORY_DESCRIPTIONS: Dict[str, str] = {
     ValuePatternCategory.NUMERIC_ONLY.value: "Valid integers, decimals, negative numbers, and scientific notation",
     ValuePatternCategory.ALPHABETIC_ONLY.value: "Pure alphabetic letters (spaces between words allowed)",
@@ -357,7 +375,7 @@ def render_ai_payload_debug_section(analysis_res: Optional[AIAnalysisResult]) ->
             host_chip = f" • Host: <code>{html.escape(str(first_host))}</code>" if first_host else ""
             st.markdown(
                 f"<div style='font-size: 12px; color: #0F766E; padding-top: 4px;'>"
-                f"📊 <strong>{req_count} Request(s) Captured</strong> • Model: <code>{html.escape(str(first_model))}</code>{host_chip} • Status: <code>{html.escape(str(first_http))}</code> • Duration: <code>{html.escape(str(first_dur))}</code>"
+                f"Data Quality: <strong>{req_count} Request(s) Captured</strong> • Model: <code>{html.escape(str(first_model))}</code>{host_chip} • Status: <code>{html.escape(str(first_http))}</code> • Duration: <code>{html.escape(str(first_dur))}</code>"
                 f"</div>",
                 unsafe_allow_html=True,
             )
@@ -384,7 +402,7 @@ def render_ai_chat_message(role: str, content: str, timestamp: str = None) -> No
     visible blank gaps in the conversation.
     """
     chat_role = "user" if role == "user" else "assistant"
-    avatar = "👤" if chat_role == "user" else "🤖"
+    avatar = "user" if chat_role == "user" else "assistant"
     with st.chat_message(chat_role, avatar=avatar):
         st.markdown(content)
         if timestamp:
@@ -498,10 +516,10 @@ def render_ai_column_cleaning_view(
         if callable(on_back_to_hub):
             on_back_to_hub()
         else:
-            st.session_state.workspace_sub_tab = "🏠 Cleaning Hub"
-            st.session_state._ws_sub_radio = "🏠 Cleaning Hub"
-            st.query_params["workspace_sub_tab"] = "🏠 Cleaning Hub"
-            st.rerun()
+            st.session_state.workspace_sub_tab = "Cleaning Hub"
+            st.session_state._ws_sub_radio = "Cleaning Hub"
+            st.query_params["workspace_sub_tab"] = "Cleaning Hub"
+            safe_rerun()
 
     # Load current configuration from .env
     current_config = load_ai_column_config()
@@ -621,7 +639,7 @@ def render_ai_column_cleaning_view(
                     "title": "Validation Error",
                     "message": err_msg,
                 }
-                st.rerun()
+                safe_rerun()
             else:
                 ok, save_msg = save_ai_column_config(
                     base_url=base_url_val,
@@ -638,14 +656,14 @@ def render_ai_column_cleaning_view(
                             f"<code>{html.escape(base_url_val)}</code>. Configuration saved securely to local <code>.env</code>."
                         ),
                     }
-                    st.rerun()
+                    safe_rerun()
                 else:
                     st.session_state.ai_col_save_ack = {
                         "type": "error",
                         "title": "Save Failed",
                         "message": save_msg,
                     }
-                    st.rerun()
+                    safe_rerun()
 
         # Handle Test Connection Action
         if test_clicked:
@@ -671,7 +689,7 @@ def render_ai_column_cleaning_view(
                     "title": "Connection Failed",
                     "message": test_msg,
                 }
-            st.rerun()
+            safe_rerun()
 
     # 3. Database Table and Column Selection Section
     with st.container(border=True):
@@ -700,7 +718,7 @@ def render_ai_column_cleaning_view(
         else:
             # Discover tables dynamically from metadata
             try:
-                available_tables = MySQLMetadataInspector.get_tables(engine, db_name) if db_name else []
+                available_tables = MySQLMetadataInspector.get_user_tables(engine, db_name) if db_name else []
             except Exception as e:
                 st.error(f"Error fetching database tables: {e}")
                 available_tables = []
@@ -1062,7 +1080,7 @@ def render_ai_column_cleaning_view(
                 st.markdown("<hr style='margin: 20px 0 16px 0; border: none; border-top: 1px solid #E2E8F0;'>", unsafe_allow_html=True)
                 ai_action_hdr_col1, ai_action_hdr_col2 = st.columns([2, 1])
                 with ai_action_hdr_col1:
-                    st.markdown("##### ✨ AI-Powered Data Analysis & SQL Recommendations")
+                    st.markdown("##### AI-Powered Data Analysis & SQL Recommendations")
                     st.markdown(
                         "<p style='font-size: 13px; color: #64748B; margin: 0 0 10px 0;'>"
                         "Analyze this column's pattern distribution and missing-value statistics to generate "
@@ -1073,7 +1091,7 @@ def render_ai_column_cleaning_view(
                 with ai_action_hdr_col2:
                     st.markdown(
                         "<div style='font-size: 12px; color: #0F766E; background: #F0FDFA; border: 1px solid #CCFBF1; border-radius: 6px; padding: 6px 10px; margin-top: 4px;'>"
-                        "🛡️ <strong>Safety Guarantee:</strong> Production tables remain read-only. Transformations target your workspace table."
+                        "<strong>Safety Guarantee:</strong> Production tables remain read-only. Transformations target your workspace table."
                         "</div>",
                         unsafe_allow_html=True,
                     )
@@ -1081,7 +1099,7 @@ def render_ai_column_cleaning_view(
                 ai_btn_col1, ai_btn_col2 = st.columns([1, 2])
                 with ai_btn_col1:
                     analyze_btn_clicked = st.button(
-                        "✨ Analyze with AI",
+                        "Analyze with AI",
                         type="primary",
                         key="ai_col_analyze_btn",
                         disabled=TEMP_DISABLE_COLUMN_AI_ANALYSIS,
@@ -1131,7 +1149,7 @@ def render_ai_column_cleaning_view(
                     streaming_placeholder = st.empty()
 
                     def render_initial_delta(partial_text: str) -> None:
-                        streaming_placeholder.markdown("🤖 Generating validated recommendations…\n\n" + partial_text)
+                        streaming_placeholder.markdown("Generating validated recommendations…\n\n" + partial_text)
 
                     with st.spinner(f"Analyzing column '{active_profile.column_name}' with AI..."):
                         response_text, error = send_ai_chat_message(
@@ -1147,7 +1165,7 @@ def render_ai_column_cleaning_view(
                     if error:
                         st.session_state._ai_col_chat_messages.append({
                             "role": "assistant",
-                            "content": f"⚠️ Error: {error}",
+                            "content": f"Error: {error}",
                             "timestamp": timestamp,
                             "kind": "initial_error",
                         })
@@ -1195,7 +1213,7 @@ def render_ai_column_cleaning_view(
                             safe_err = sanitize_error_message(str(exc), ai_cfg.api_key)
                             st.session_state._ai_col_chat_messages.append({
                                 "role": "assistant",
-                                "content": f"⚠️ Error: {safe_err}",
+                                "content": f"Error: {safe_err}",
                                 "timestamp": timestamp,
                                 "kind": "initial_error",
                             })
@@ -1225,7 +1243,7 @@ def render_ai_column_cleaning_view(
         if chat_messages[-1].get("kind") == "initial_error":
             if st.button("Retry analysis", key="ai_col_retry_initial_analysis"):
                 st.session_state._ai_col_retry_initial = True
-                st.rerun()
+                safe_rerun()
         
         # Chat input form
         user_msg = render_ai_chat_input(disabled=not bool(active_profile))
@@ -1259,7 +1277,7 @@ def render_ai_column_cleaning_view(
             streaming_placeholder = st.empty()
 
             def render_follow_up_delta(partial_text: str) -> None:
-                streaming_placeholder.markdown("🤖 " + partial_text)
+                streaming_placeholder.markdown(" " + partial_text)
 
             with st.spinner("AI is responding..."):
                 response_text, error = send_ai_chat_message(
@@ -1276,7 +1294,7 @@ def render_ai_column_cleaning_view(
             if error:
                 st.session_state._ai_col_chat_messages.append({
                     "role": "assistant",
-                    "content": f"⚠️ Error: {error}",
+                    "content": f"Error: {error}",
                     "timestamp": time.strftime("%H:%M"),
                 })
             else:
@@ -1286,7 +1304,7 @@ def render_ai_column_cleaning_view(
                     "timestamp": time.strftime("%H:%M"),
                 })
             
-            st.rerun()
+            safe_rerun()
     
     elif active_profile and not chat_messages:
         # Empty state - prompt user to click Analyze with AI
@@ -1320,14 +1338,14 @@ def render_ai_column_cleaning_view(
         c1, c2, c3 = st.columns(3)
         with c1:
             with st.container(border=True):
-                st.markdown("##### 🔍 1. Column Profiling")
+                st.markdown("##### 1. Column Profiling")
                 st.caption("Active: In-database pattern detection, missing value distribution, and quality profiling.")
         with c2:
             with st.container(border=True):
-                st.markdown("##### ✨ 2. AI Analysis & SQL")
+                st.markdown("##### 2. AI Analysis & SQL")
                 st.caption("Active: AI diagnosis, grounded SQL cleaning queries, and zero-production-risk validation.")
         with c3:
             with st.container(border=True):
-                st.markdown("##### 🚀 3. Staging Execution")
+                st.markdown("##### 3. Staging Execution")
                 st.caption("Upcoming: One-click interactive transformation execution on isolated staging tables with audit logging.")
 

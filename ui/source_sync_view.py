@@ -1,0 +1,527 @@
+"""
+DataClean Studio — Source Data Change Detection and Synchronization View
+ui/source_sync_view.py
+
+Presents a modern, intuitive, enterprise-grade interface for:
+- Viewing source table and baseline snapshot configurations.
+- Triggering on-demand incremental change detection runs.
+- Inspecting real-time results (INSERT, UPDATE, DELETE counts).
+- Reviewing detailed changed columns, old values, and new values.
+- Examining synchronization batch audit history.
+"""
+
+from __future__ import annotations
+
+import html
+import hashlib
+import json
+from datetime import datetime
+from typing import Any, Dict, List, Optional
+import pandas as pd
+import streamlit as st
+from sqlalchemy.engine import Engine
+
+from src.change_detection.detector_service import SourceChangeDetectionService
+from src.change_detection.models import ChangeType, SyncStatus
+from src.change_detection.metadata_repo import (
+    get_changes_for_batch,
+    get_change_application_history,
+    get_sync_config,
+    get_sync_history,
+    get_pending_changes,
+)
+from src.change_detection.pk_detector import detect_primary_key
+from ui.components import (
+    render_alert,
+    render_badge,
+    render_data_table,
+    render_html,
+    render_metric_card,
+    render_section_header,
+)
+
+
+def get_source_sync_css() -> str:
+    """Scoped CSS for Source Synchronization interface matching teal glassmorphism theme."""
+    return """
+    <style>
+    .sync-header-box {
+        background: #FFFFFF;
+        border: 1px solid #D0E1FD;
+        border-radius: 12px;
+        padding: 16px 20px;
+        margin-bottom: 20px;
+        box-shadow: 0 1px 3px rgba(37, 99, 235, 0.04);
+    }
+    .sync-header-title {
+        font-size: 18px;
+        font-weight: 700;
+        color: #0F172A;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        margin-bottom: 4px;
+    }
+    .sync-header-desc {
+        font-size: 13px;
+        color: #475569;
+        margin-bottom: 14px;
+        line-height: 1.5;
+    }
+    .sync-meta-strip {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 16px;
+        padding-top: 10px;
+        border-top: 1px solid #EEF2F6;
+        font-size: 13px;
+    }
+    .sync-meta-item {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+    }
+    .sync-meta-label {
+        font-weight: 600;
+        color: #64748B;
+        text-transform: uppercase;
+        font-size: 11px;
+        letter-spacing: 0.03em;
+    }
+    .sync-meta-val {
+        font-weight: 600;
+        color: #0F172A;
+        font-family: monospace;
+        font-size: 12.5px;
+    }
+    .sync-pill-success {
+        background: #ECFDF5;
+        color: #047857;
+        border: 1px solid #A7F3D0;
+        padding: 3px 10px;
+        border-radius: 9999px;
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+    }
+    .sync-pill-warning {
+        background: #FFFBEB;
+        color: #B45309;
+        border: 1px solid #FDE68A;
+        padding: 3px 10px;
+        border-radius: 9999px;
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+    }
+    .sync-pill-danger {
+        background: #FEF2F2;
+        color: #B91C1C;
+        border: 1px solid #FECACA;
+        padding: 3px 10px;
+        border-radius: 9999px;
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+    }
+    .change-badge-insert {
+        background: #ECFDF5;
+        color: #059669;
+        border: 1px solid #A7F3D0;
+        padding: 2px 8px;
+        border-radius: 4px;
+        font-weight: 700;
+        font-size: 11px;
+    }
+    .change-badge-update {
+        background: #FEF3C7;
+        color: #D97706;
+        border: 1px solid #FDE68A;
+        padding: 2px 8px;
+        border-radius: 4px;
+        font-weight: 700;
+        font-size: 11px;
+    }
+    .change-badge-delete {
+        background: #FEE2E2;
+        color: #DC2626;
+        border: 1px solid #FECACA;
+        padding: 2px 8px;
+        border-radius: 4px;
+        font-weight: 700;
+        font-size: 11px;
+    }
+    </style>
+    """
+
+
+def _run_source_sync_callback(
+    engine: Engine,
+    db_name: str,
+    tbl_name: str,
+    working_tbl: str,
+) -> None:
+    """Run one synchronization check and persist its result for the next render."""
+    try:
+        with st.spinner("Analyzing source table changes and comparing against baseline snapshot..."):
+            result = SourceChangeDetectionService.run_synchronization(
+                engine,
+                db_name,
+                tbl_name,
+                working_tbl,
+            )
+        st.session_state["latest_sync_result"] = result
+        if result.status in (SyncStatus.SUCCESS, SyncStatus.NO_CHANGES):
+            if result.total_changes == 0:
+                st.session_state["latest_sync_notice"] = (
+                    "success",
+                    "Source synchronization complete: In sync (0 changes detected).",
+                )
+            else:
+                st.session_state["latest_sync_notice"] = (
+                    "success",
+                    f"Source synchronization complete: {result.total_changes} changes detected!",
+                )
+        else:
+            st.session_state["latest_sync_notice"] = (
+                "error",
+                f"Synchronization error: {result.error_message}",
+            )
+    except Exception as exc:
+        st.session_state["latest_sync_notice"] = (
+            "error",
+            f"Synchronization error: {exc}",
+        )
+
+
+def _render_sync_notice() -> None:
+    """Render and clear the one-time message produced by the sync callback."""
+    notice = st.session_state.pop("latest_sync_notice", None)
+    if not notice:
+        return
+    level, message = notice
+    if level == "success":
+        st.toast(message)
+    else:
+        st.error(message)
+
+
+def render_source_sync_view(
+    engine: Engine,
+    db_name: str,
+    tbl_name: str,
+    working_tbl: str,
+    on_back_to_hub: Optional[Any] = None,
+) -> None:
+    """
+    Renders the Source Synchronization UI inside the Cleaning Workspace.
+    """
+    st.markdown(get_source_sync_css(), unsafe_allow_html=True)
+
+    if on_back_to_hub:
+        b_col, _ = st.columns([2.5, 7.5])
+        with b_col:
+            if st.button("← Back to Cleaning Hub", key="src_sync_btn_back_to_hub", help="Return to the workspace overview"):
+                on_back_to_hub()
+                st.rerun()
+
+    # 1. Inspect existing sync configuration
+    config = get_sync_config(engine, db_name, working_tbl)
+    if not config:
+        # Pre-detect PK
+        pk_cfg = detect_primary_key(engine, db_name, tbl_name)
+    else:
+        pk_cfg = config.pk_config
+
+    pk_display = ", ".join(pk_cfg.columns) if pk_cfg.columns else "None Detected"
+    pk_badge_type = "Composite" if pk_cfg.is_composite else "Single-Column"
+    last_sync_text = (
+        config.last_successful_sync.strftime("%Y-%m-%d %H:%M:%S")
+        if config and config.last_successful_sync
+        else "Never Synchronized"
+    )
+
+    status_pill = (
+        '<span class="sync-pill-success">READY</span>'
+        if config and config.last_sync_status in (SyncStatus.SUCCESS, SyncStatus.NO_CHANGES)
+        else '<span class="sync-pill-warning">INITIALIZING</span>'
+        if not config
+        else '<span class="sync-pill-danger">FAILED</span>'
+        if config.last_sync_status == SyncStatus.FAILED
+        else '<span class="sync-pill-warning">PENDING</span>'
+    )
+
+    # 2. Header & Configuration Strip
+    render_html(f"""
+        <div class="sync-header-box">
+            <div class="sync-header-title">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#0D9488" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/>
+                </svg>
+                Source Data Change Detection & Synchronization
+            </div>
+            <div class="sync-header-desc">
+                Compares the live production table against your isolated workspace baseline snapshot.
+                Identifies row-level <strong>INSERT</strong>, <strong>UPDATE</strong>, and <strong>DELETE</strong> changes without touching or modifying the original database.
+            </div>
+            <div class="sync-meta-strip">
+                <div class="sync-meta-item">
+                    <span class="sync-meta-label">Source Table:</span>
+                    <span class="sync-meta-val">{html.escape(db_name)}.{html.escape(tbl_name)}</span>
+                </div>
+                <div class="sync-meta-item">
+                    <span class="sync-meta-label">Primary Key:</span>
+                    <span class="sync-meta-val">{html.escape(pk_display)} ({pk_badge_type})</span>
+                </div>
+                <div class="sync-meta-item">
+                    <span class="sync-meta-label">Last Applied to Workspace:</span>
+                    <span class="sync-meta-val">{html.escape(last_sync_text)}</span>
+                </div>
+                <div class="sync-meta-item" style="margin-left: auto;">
+                    {status_pill}
+                </div>
+            </div>
+        </div>
+    """)
+
+    # 3. Primary Key Validation Alert (if invalid)
+    if not pk_cfg.is_valid:
+        render_alert(
+            "warning",
+            "Primary Key Required for Change Detection",
+            pk_cfg.error_message
+            or f"Table '{tbl_name}' does not have a unique primary key constraint.",
+        )
+        return
+
+    # 4. Action Toolbar: Run Manual Synchronization
+    pending_changes = get_pending_changes(engine, db_name, working_tbl)
+    col_act, col_info = st.columns([1.5, 3.5], vertical_alignment="center")
+    with col_act:
+        st.button(
+            "Run Source Synchronization",
+            type="primary",
+            use_container_width=True,
+            key="src_sync_btn_run_detection",
+            help="Executes non-intrusive SELECT queries comparing current source records with baseline snapshot.",
+            on_click=_run_source_sync_callback,
+            args=(engine, db_name, tbl_name, working_tbl),
+        )
+
+    with col_info:
+        st.caption(
+            "Original database is strictly read-only. Cleaned workspace table is isolated and will not be overwritten."
+        )
+
+    if pending_changes:
+        approval_fingerprint = hashlib.sha1(
+            json.dumps(pending_changes, sort_keys=True, default=str).encode("utf-8")
+        ).hexdigest()[:12]
+        st.caption("Review the outstanding source delta before applying it to this isolated Cleaning Workspace.")
+        approved = st.checkbox(
+            "I reviewed these pending changes and approve applying them to the Cleaning Workspace.",
+            key=f"src_sync_apply_approval_{approval_fingerprint}",
+        )
+        if st.button(
+            "Apply Approved Changes to Workspace",
+            type="primary",
+            key="src_sync_btn_apply_pending",
+            disabled=not approved,
+        ):
+            with st.spinner("Applying approved changes to the Cleaning Workspace..."):
+                ok, message, _ = SourceChangeDetectionService.apply_pending_changes(
+                    engine, db_name, tbl_name, working_tbl
+                )
+            if ok:
+                st.success(message)
+                pending_changes = get_pending_changes(engine, db_name, working_tbl)
+            else:
+                st.error(message)
+
+    # 5. Render a one-time callback notice; the button itself remains stateless.
+    _render_sync_notice()
+
+    # 6. Latest Results Summary
+    latest_result = st.session_state.get("latest_sync_result")
+    history = get_sync_history(engine, db_name, working_tbl, limit=10)
+
+    # If no run this session but history exists, derive latest counts from latest history item
+    if not latest_result and history:
+        latest_item = history[0]
+        ins_cnt = latest_item.get("inserted_count", 0)
+        upd_cnt = latest_item.get("updated_count", 0)
+        del_cnt = latest_item.get("deleted_count", 0)
+        tot_cnt = latest_item.get("total_changes", 0)
+    elif latest_result:
+        ins_cnt = latest_result.inserted_count
+        upd_cnt = latest_result.updated_count
+        del_cnt = latest_result.deleted_count
+        tot_cnt = latest_result.total_changes
+    else:
+        ins_cnt = 0
+        upd_cnt = 0
+        del_cnt = 0
+        tot_cnt = 0
+
+    render_section_header("Synchronization results")
+    k1, k2, k3, k4 = st.columns(4)
+    with k1:
+        render_metric_card(
+            "New Inserts",
+            f"{ins_cnt:,}",
+            hint="Records added in source",
+        )
+    with k2:
+        render_metric_card(
+            "Updated Records",
+            f"{upd_cnt:,}",
+            hint="Existing records with value changes",
+        )
+    with k3:
+        render_metric_card(
+            "Deleted Records",
+            f"{del_cnt:,}",
+            hint="Records removed from source",
+        )
+    with k4:
+        render_metric_card(
+            "Total Changes",
+            f"{tot_cnt:,}",
+            hint="Changes detected in latest run",
+        )
+
+    # 7. Detailed Changes Inspector (if changes exist)
+    batch_to_inspect = (
+        latest_result.batch_id
+        if latest_result and latest_result.total_changes > 0
+        else (history[0]["batch_id"] if history and history[0].get("total_changes", 0) > 0 else None)
+    )
+
+    if batch_to_inspect:
+        changes = get_changes_for_batch(engine, db_name, batch_to_inspect)
+        if changes:
+            with st.expander(f"Inspect Detected Changes (Batch: `{batch_to_inspect}`)", expanded=True):
+                rows_data = []
+                for chg in changes:
+                    pk_str = ", ".join(f"{k}={v}" for k, v in chg.get("record_pk", {}).items())
+                    chg_type = chg.get("change_type")
+                    cols_str = ", ".join(chg.get("changed_columns", [])) if chg.get("changed_columns") else "-"
+
+                    old_v = chg.get("old_values") or {}
+                    new_v = chg.get("new_values") or {}
+
+                    # Compact representations
+                    if chg_type == "UPDATE":
+                        diff_old = {c: old_v.get(c) for c in chg.get("changed_columns", [])}
+                        diff_new = {c: new_v.get(c) for c in chg.get("changed_columns", [])}
+                        old_repr = json.dumps(diff_old, default=str)
+                        new_repr = json.dumps(diff_new, default=str)
+                    elif chg_type == "INSERT":
+                        old_repr = "-"
+                        new_repr = json.dumps(new_v, default=str)
+                    else:
+                        old_repr = json.dumps(old_v, default=str)
+                        new_repr = "-"
+
+                    rows_data.append({
+                        "Type": chg_type,
+                        "Primary Key": pk_str,
+                        "Changed Columns": cols_str,
+                        "Previous (Snapshot)": old_repr,
+                        "Current (Source)": new_repr,
+                        "Detected At": str(chg.get("detected_at")),
+                    })
+
+                df_changes = pd.DataFrame(rows_data)
+                render_data_table(df_changes, max_rows=25, total_rows=len(rows_data))
+    elif tot_cnt == 0 and (latest_result or history):
+        if pending_changes:
+            render_alert(
+                "info",
+                "No New Changes This Run",
+                f"No additional source changes were detected. {len(pending_changes)} previously detected change(s) still await approval and application.",
+            )
+        else:
+            render_alert(
+                "info",
+                "Database In Sync",
+                f"No changes detected between source table '{tbl_name}' and the approved workspace baseline. All records match.",
+            )
+
+    # Cumulative active delta is tracked independently from the last run.
+    render_section_header("Cumulative pending changes")
+    pending_ins = sum(item["change_type"] == ChangeType.INSERT.value for item in pending_changes)
+    pending_upd = sum(item["change_type"] == ChangeType.UPDATE.value for item in pending_changes)
+    pending_del = sum(item["change_type"] == ChangeType.DELETE.value for item in pending_changes)
+    pk1, pk2, pk3, pk4 = st.columns(4)
+    with pk1:
+        render_metric_card("Pending Inserts", f"{pending_ins:,}", hint="Awaiting approval")
+    with pk2:
+        render_metric_card("Pending Updates", f"{pending_upd:,}", hint="Awaiting approval")
+    with pk3:
+        render_metric_card("Pending Deletes", f"{pending_del:,}", hint="Awaiting approval")
+    with pk4:
+        render_metric_card("Total Pending", f"{len(pending_changes):,}", hint="Not yet applied")
+
+    if pending_changes:
+        with st.expander("Review cumulative pending details", expanded=False):
+            pending_rows = []
+            for item in pending_changes:
+                pending_rows.append({
+                    "Type": item["change_type"],
+                    "Primary Key": json.dumps(item["record_pk"], default=str),
+                    "Changed Columns": ", ".join(item["changed_columns"]) or "-",
+                    "Approved Baseline Values": json.dumps(item["old_values"], default=str),
+                    "Latest Source Values": json.dumps(item["new_values"], default=str),
+                    "First Detected": str(item["first_detected_at"]),
+                    "Last Detected": str(item["last_detected_at"]),
+                    "Detection Batches": ", ".join(item["detection_batch_ids"]),
+                })
+            render_data_table(pd.DataFrame(pending_rows), max_rows=50, total_rows=len(pending_rows))
+
+    # 8. Synchronization Audit History Table
+    render_section_header("Synchronization audit history")
+    if history:
+        hist_rows = []
+        for h in history:
+            started = (
+                h["started_at"].strftime("%Y-%m-%d %H:%M:%S")
+                if isinstance(h.get("started_at"), datetime)
+                else str(h.get("started_at", "-"))
+            )
+            hist_rows.append({
+                "Batch ID": h.get("batch_id", "-"),
+                "Execution Time": started,
+                "Status": h.get("status", "-"),
+                "Inserts": h.get("inserted_count", 0),
+                "Updates": h.get("updated_count", 0),
+                "Deletes": h.get("deleted_count", 0),
+                "Total Delta": h.get("total_changes", 0),
+                "Errors": h.get("error_message") or "-",
+            })
+        df_hist = pd.DataFrame(hist_rows)
+        render_data_table(df_hist, max_rows=10, total_rows=len(hist_rows))
+    else:
+        st.info("No prior synchronization batches logged for this workspace.")
+
+    render_section_header("Applied changes & change lifecycle history")
+    application_history = get_change_application_history(engine, db_name, working_tbl, limit=100)
+    if application_history:
+        lifecycle_rows = []
+        for item in application_history:
+            lifecycle_rows.append({
+                "Change ID": item["change_id"],
+                "Batch ID": item["batch_id"],
+                "Type": item["change_type"],
+                "Primary Key": json.dumps(item["record_pk"], default=str),
+                "Detected At": str(item["detected_at"]),
+                "Application Status": item["application_status"],
+                "Applied At": str(item["applied_at"] or "-"),
+                "Original Values": json.dumps(item["old_values"], default=str),
+                "Latest Detected Values": json.dumps(item["new_values"], default=str),
+                "Error": item["apply_error"] or "-",
+            })
+        render_data_table(pd.DataFrame(lifecycle_rows), max_rows=100, total_rows=len(lifecycle_rows))
+    else:
+        st.info("No source change events have been recorded for this workspace.")

@@ -14,10 +14,8 @@ from ui.welcome_view import render_app_header, render_hero_welcome
 from ui.sidebar_view import (
     get_sidebar_css,
     render_sidebar_brand_redesign,
-    render_sidebar_promo_card,
     render_sidebar_section_heading,
     render_sidebar_status_card_redesign,
-    render_sidebar_bottom_waves,
 )
 from ui.cleaning_tabs import (
     render_cleaning_tabs,
@@ -31,6 +29,20 @@ from ui.ai_assistant_view import (
     render_ai_assistant_main,
 )
 from ui.ai_column_cleaning_view import render_ai_column_cleaning_view
+from ui.schema_inspection_view import (
+    get_schema_inspection_css,
+    render_schema_inspection_header,
+    render_schema_structure_tab,
+    render_live_data_preview_tab,
+)
+from ui.data_quality_profile_view import (
+    get_data_quality_profile_css,
+    render_dqp_target_banner,
+    render_dqp_summary_row,
+    render_dqp_column_profiles_table,
+    render_dqp_findings_table,
+    render_dqp_findings_view,
+)
 from ui.icons import get_icon_svg
 from ui.components import (
     render_page_header,
@@ -60,10 +72,8 @@ __all__ = [
     "render_hero_welcome",
     "get_sidebar_css",
     "render_sidebar_brand_redesign",
-    "render_sidebar_promo_card",
     "render_sidebar_section_heading",
     "render_sidebar_status_card_redesign",
-    "render_sidebar_bottom_waves",
     "render_cleaning_tabs",
     "render_ai_assistant_page",
     "render_ai_config_sidebar",
@@ -86,4 +96,14 @@ __all__ = [
     "render_saas_breadcrumb",
     "render_module_header",
     "render_html",
+    "get_schema_inspection_css",
+    "render_schema_inspection_header",
+    "render_schema_structure_tab",
+    "render_live_data_preview_tab",
+    "get_data_quality_profile_css",
+    "render_dqp_target_banner",
+    "render_dqp_summary_row",
+    "render_dqp_column_profiles_table",
+    "render_dqp_findings_table",
+    "render_dqp_findings_view",
 ]

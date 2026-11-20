@@ -523,7 +523,7 @@ def format_compact_ai_summary(profile: Dict[str, Any]) -> str:
         if dt.get("total_date_like", 0) > 0:
             obs.append(f"{dt['total_date_like']} date-like values (ISO: {dt.get('iso_date_count')}, Slash: {dt.get('slash_date_count')})")
             if dt.get("is_mixed_date_formats"):
-                obs.append("⚠️ Mixed date formats detected")
+                obs.append("Warning: Mixed date formats detected")
 
         sp = col.get("special_char_issues", {})
         if sp.get("control_char_count", 0) > 0:

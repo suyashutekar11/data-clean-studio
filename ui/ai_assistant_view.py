@@ -24,6 +24,28 @@ from typing import Optional, List, Dict, Any, Callable
 
 import streamlit as st
 
+# ═════════════════════════════════════════════════════════════════════
+# Safe Rerun Guard — Prevents React DOM "removeChild" NotFoundError
+# ═════════════════════════════════════════════════════════════════════
+
+
+def safe_rerun() -> None:
+    """Debounced wrapper around safe_rerun() to prevent React DOM removeChild errors."""
+    if st.session_state.get("_rerun_pending", False):
+        return
+    now = time.time()
+    last = st.session_state.get("_last_rerun_time", 0.0)
+    if now - last < 0.5:
+        return
+    st.session_state._last_rerun_time = now
+    st.session_state._rerun_pending = True
+    try:
+        st.rerun()
+    except Exception:
+        pass
+    finally:
+        st.session_state._rerun_pending = False
+
 from src.ai_service import (
     AIProviderConfig,
     ChatMessage,
@@ -424,10 +446,10 @@ def render_ai_config_sidebar(on_back_to_hub: Optional[Callable[[], None]] = None
         if callable(on_back_to_hub):
             on_back_to_hub()
         else:
-            st.session_state.workspace_sub_tab = "🏠 Cleaning Hub"
-            st.session_state._ws_sub_radio = "🏠 Cleaning Hub"
-            st.query_params["workspace_sub_tab"] = "🏠 Cleaning Hub"
-            st.rerun()
+            st.session_state.workspace_sub_tab = "Cleaning Hub"
+            st.session_state._ws_sub_radio = "Cleaning Hub"
+            st.query_params["workspace_sub_tab"] = "Cleaning Hub"
+            safe_rerun()
 
     # 2. Database Connection Context Pill
     if st.session_state.get("connected"):
@@ -572,7 +594,7 @@ def render_ai_config_sidebar(on_back_to_hub: Optional[Callable[[], None]] = None
                 "message": test_msg,
                 "timestamp": time.strftime("%H:%M:%S"),
             }
-            st.rerun()
+            safe_rerun()
 
     with btn_col2:
         if st.button(
@@ -591,7 +613,7 @@ def render_ai_config_sidebar(on_back_to_hub: Optional[Callable[[], None]] = None
                 st.session_state.ai_config_saved = True
                 st.session_state.ai_test_status = None
                 st.success("Configuration saved for active session!")
-                st.rerun()
+                safe_rerun()
 
     # Test Feedback
     if st.session_state.get("ai_test_status"):
@@ -615,7 +637,7 @@ def render_ai_config_sidebar(on_back_to_hub: Optional[Callable[[], None]] = None
             st.session_state.ai_config_saved = False
             st.session_state.ai_test_status = None
             st.info("AI configuration cleared.")
-            st.rerun()
+            safe_rerun()
 
     # 11. Security Guarantee Note
     lock_icon = get_icon_svg("lock", size=13, color="#64748B")
@@ -669,14 +691,14 @@ def render_ai_config_sidebar(on_back_to_hub: Optional[Callable[[], None]] = None
             help="Clear only the connectivity-test history.",
         ):
             st.session_state.ai_connectivity_tests = []
-            st.rerun()
+            safe_rerun()
 
     if send_clicked:
         cfg = _get_current_config()
         with st.spinner("Sending test message to AI endpoint..."):
             result = test_ai_api_connectivity(cfg, test_message, timeout=30.0)
         st.session_state.ai_connectivity_tests.insert(0, result)
-        st.rerun()
+        safe_rerun()
 
     # Render latest outcome indicator and full history.
     tests = list(st.session_state.get("ai_connectivity_tests", []))
@@ -800,13 +822,13 @@ def render_ai_database_context_card(
                 st.session_state.selected_table = None
                 st.session_state.ai_table_profile = None
                 st.session_state.ai_table_analysis = None
-                st.rerun()
+                safe_rerun()
 
         # Retrieve tables for chosen database
         tables = []
         if chosen_db and chosen_db in databases:
             try:
-                tables = MySQLMetadataInspector.get_tables(engine, chosen_db)
+                tables = MySQLMetadataInspector.get_user_tables(engine, chosen_db)
             except Exception as e:
                 st.error(f"Error fetching tables: {str(e)}")
 
@@ -829,7 +851,7 @@ def render_ai_database_context_card(
                         st.session_state.selected_table = chosen_tbl
                     st.session_state.ai_table_profile = None
                     st.session_state.ai_table_analysis = None
-                    st.rerun()
+                    safe_rerun()
             else:
                 st.selectbox("Target Table", options=["(No tables found)"], disabled=True, key="ai_ctx_no_tables")
                 chosen_tbl = None
@@ -844,7 +866,7 @@ def render_ai_database_context_card(
             safety_note = "Transformations and deletions are applied safely on this isolated in-database workspace table."
         else:
             type_badge = "<span class='badge-pill badge-primary'>Source Table (Strict Read-Only)</span>"
-            safety_note = "🔒 Production tables stay strictly read-only. Clean copies will be generated in an isolated workspace table."
+            safety_note = "Production tables stay strictly read-only. Clean copies will be generated in an isolated workspace table."
 
         # Information bar
         render_html(f"""
@@ -863,7 +885,7 @@ def render_ai_database_context_card(
         btn_c1, btn_c2 = st.columns([1, 1])
         with btn_c1:
             analyze_clicked = st.button(
-                "⚡ Analyze Table",
+                "Analyze Table",
                 use_container_width=True,
                 type="primary",
                 key="ai_ctx_analyze_btn",
@@ -872,7 +894,7 @@ def render_ai_database_context_card(
             )
         with btn_c2:
             refresh_clicked = st.button(
-                "🔄 Refresh Profiling",
+                "Refresh Profiling",
                 use_container_width=True,
                 type="secondary",
                 key="ai_ctx_refresh_btn",
@@ -923,7 +945,7 @@ def render_ai_database_context_card(
                         )
                         if ai_ok:
                             st.session_state.ai_table_analysis = ai_res
-                st.rerun()
+                safe_rerun()
 
         return chosen_db, chosen_tbl, is_workspace
 
@@ -952,7 +974,7 @@ def render_ai_profiling_overview(profile: Dict[str, Any], active_config: Optiona
     render_html(f"""
     <div style="margin: 16px 0 12px 0;">
         <h3 style="font-size: 15px; font-weight: 700; color: #0F172A; margin: 0 0 10px 0;">
-            📊 Data Quality Assessment: <code>{html.escape(profile.get('table_name', ''))}</code>
+            Data Quality Assessment: <code>{html.escape(profile.get('table_name', ''))}</code>
         </h3>
         <div class="dc-ai-metrics-grid">
             <div class="dc-ai-metric-box">
@@ -986,7 +1008,7 @@ def render_ai_profiling_overview(profile: Dict[str, Any], active_config: Optiona
     # AI Executive Assessment Display
     analysis_text = st.session_state.get("ai_table_analysis")
     if analysis_text:
-        with st.expander("🤖 AI Executive Quality Assessment & Recommendations", expanded=True):
+        with st.expander("AI Executive Quality Assessment & Recommendations", expanded=True):
             st.markdown(analysis_text)
     elif not active_config or not st.session_state.get("ai_config_saved"):
         render_alert(
@@ -1011,7 +1033,7 @@ def render_ai_column_drilldown(
         return
 
     st.markdown("<div style='height: 8px;'></div>", unsafe_allow_html=True)
-    st.markdown("#### 🔍 Column Analysis & Anomaly Drilldown")
+    st.markdown("#### Column Analysis & Anomaly Drilldown")
     st.caption("Inspect generic pattern detections, whitespace anomalies, date formats, and representative suspicious values for each column.")
 
     # Sort columns: anomalies first, then alphabetically
@@ -1025,7 +1047,7 @@ def render_ai_column_drilldown(
         anom_cnt = col.get("anomaly_count", 0)
 
         # Expander Header
-        warning_icon = "⚠️ " if anom_cnt > 0 or null_pct > 0 else "✓ "
+        warning_icon = "Warning: " if anom_cnt > 0 or null_pct > 0 else "OK: "
         expander_title = f"{warning_icon}`{col_name}` ({log_type}) — {null_pct}% NULL | {anom_cnt} anomalies"
 
         with st.expander(expander_title, expanded=False):
@@ -1033,7 +1055,7 @@ def render_ai_column_drilldown(
             c1, c2, c3, c4 = st.columns(4)
             with c1:
                 st.caption("Physical / Logical Type")
-                st.markdown(f"**`{phys_type}`** ➔ **`{log_type}`**")
+                st.markdown(f"**`{phys_type}`** -> **`{log_type}`**")
             with c2:
                 st.caption("Distinct Values")
                 st.markdown(f"**{col.get('unique_count', 0):,}**")
@@ -1061,7 +1083,7 @@ def render_ai_column_drilldown(
 
             dt_p = col.get("date_patterns", {})
             if dt_p and dt_p.get("total_date_like", 0) > 0:
-                mixed_warn = " ⚠️ **(Mixed Formats!)**" if dt_p.get("is_mixed_date_formats") else ""
+                mixed_warn = " Warning: **(Mixed Formats!)**" if dt_p.get("is_mixed_date_formats") else ""
                 p_details.append(f"**Date Patterns:** ISO: {dt_p.get('iso_date_count')}, Slash: {dt_p.get('slash_date_count')}, Text Month: {dt_p.get('text_month_count')}{mixed_warn}")
 
             bool_p = col.get("boolean_patterns", {})
@@ -1099,12 +1121,12 @@ def render_ai_column_drilldown(
                 if rec_tool:
                     st.markdown(f"**Recommended Tool:** <span class='badge-pill badge-primary'>{html.escape(rec_tool)}</span>", unsafe_allow_html=True)
                 else:
-                    st.markdown("<span style='font-size: 12px; color: #10B981;'>✓ No immediate cleaning required for this column.</span>", unsafe_allow_html=True)
+                    st.markdown("<span style='font-size: 12px; color: #10B981;'>No immediate cleaning required for this column.</span>", unsafe_allow_html=True)
 
             with col_b2:
                 ask_btn_key = f"ai_ask_col_{col_name}"
                 if st.button(
-                    f"💬 Ask AI about `{col_name}`",
+                    f"Ask AI about `{col_name}`",
                     use_container_width=True,
                     type="secondary",
                     key=ask_btn_key,
@@ -1127,7 +1149,7 @@ def render_ai_column_drilldown(
                         if ok:
                             bot_msg = ChatMessage(role="assistant", content=ans, timestamp=time.strftime("%H:%M"))
                         else:
-                            bot_msg = ChatMessage(role="assistant", content=f"⚠️ {ans}", timestamp=time.strftime("%H:%M"))
+                            bot_msg = ChatMessage(role="assistant", content=f"Warning: {ans}", timestamp=time.strftime("%H:%M"))
                         st.session_state.ai_chat_messages.append(bot_msg)
                     else:
                         # Local deterministic explanation
@@ -1144,7 +1166,7 @@ def render_ai_column_drilldown(
                         local_exp += "\n*Note: Configure your AI provider in the left sidebar to ask natural language questions and investigate potential root causes.*"
                         st.session_state.ai_chat_messages.append(ChatMessage(role="assistant", content=local_exp, timestamp=time.strftime("%H:%M")))
 
-                    st.rerun()
+                    safe_rerun()
 
 
 def render_ai_assistant_main(on_back_to_hub: Optional[Callable[[], None]] = None) -> None:
@@ -1196,7 +1218,7 @@ def render_ai_assistant_main(on_back_to_hub: Optional[Callable[[], None]] = None
             help="Reset conversation history and start a fresh session.",
         ):
             st.session_state.ai_chat_messages = []
-            st.rerun()
+            safe_rerun()
 
     with h_col3:
         if st.button(
@@ -1209,10 +1231,10 @@ def render_ai_assistant_main(on_back_to_hub: Optional[Callable[[], None]] = None
             if callable(on_back_to_hub):
                 on_back_to_hub()
             else:
-                st.session_state.workspace_sub_tab = "🏠 Cleaning Hub"
-                st.session_state._ws_sub_radio = "🏠 Cleaning Hub"
-                st.query_params["workspace_sub_tab"] = "🏠 Cleaning Hub"
-                st.rerun()
+                st.session_state.workspace_sub_tab = "Cleaning Hub"
+                st.session_state._ws_sub_radio = "Cleaning Hub"
+                st.query_params["workspace_sub_tab"] = "Cleaning Hub"
+                safe_rerun()
 
     # 2. Database Context Card & Profiling Trigger
     chosen_db, chosen_tbl, is_ws = render_ai_database_context_card(engine, active_config)
@@ -1225,7 +1247,7 @@ def render_ai_assistant_main(on_back_to_hub: Optional[Callable[[], None]] = None
 
     # 4. Chatbot Conversation Section
     st.markdown("<hr style='margin: 24px 0 16px 0; border: none; border-top: 1px solid #E2E8F0;'>", unsafe_allow_html=True)
-    st.markdown("#### 💬 Intelligent Assistant Chat")
+    st.markdown("#### Intelligent Assistant Chat")
 
     # Welcome Message Box (shown when conversation is empty)
     if not messages:
@@ -1245,10 +1267,10 @@ def render_ai_assistant_main(on_back_to_hub: Optional[Callable[[], None]] = None
             </div>
             <div style="font-size: 12px; font-weight: 600; color: #64748B; margin-top: 8px;">Suggested questions:</div>
             <div class="dc-ai-quick-prompts">
-                <span class="dc-ai-prompt-chip">🔍 Which columns have the most missing values?</span>
-                <span class="dc-ai-prompt-chip">📊 Why is the overall quality score low?</span>
-                <span class="dc-ai-prompt-chip">💡 Which cleaning feature should I run next?</span>
-                <span class="dc-ai-prompt-chip">🛡️ How does zero-production-risk data staging work?</span>
+                <span class="dc-ai-prompt-chip">Which columns have the most missing values?</span>
+                <span class="dc-ai-prompt-chip">Why is the overall quality score low?</span>
+                <span class="dc-ai-prompt-chip">Which cleaning feature should I run next?</span>
+                <span class="dc-ai-prompt-chip">How does zero-production-risk data staging work?</span>
             </div>
         </div>
         """)
@@ -1257,7 +1279,7 @@ def render_ai_assistant_main(on_back_to_hub: Optional[Callable[[], None]] = None
     chat_container = st.container()
     with chat_container:
         for msg in messages:
-            avatar = "👤" if msg.role == "user" else "🤖"
+            avatar = "user" if msg.role == "user" else "assistant"
             with st.chat_message(msg.role, avatar=avatar):
                 st.markdown(msg.content)
                 if msg.timestamp:
@@ -1268,7 +1290,7 @@ def render_ai_assistant_main(on_back_to_hub: Optional[Callable[[], None]] = None
     is_processing = st.session_state.get("ai_is_processing", False)
 
     if not can_chat:
-        st.info("💡 Configure and save your AI provider in the left sidebar to enable live chat.")
+        st.info("Configure and save your AI provider in the left sidebar to enable live chat.")
 
     input_placeholder = (
         "Ask a question about this dataset or data cleaning... (Press Enter or Ctrl+Enter)"
@@ -1291,13 +1313,13 @@ def render_ai_assistant_main(on_back_to_hub: Optional[Callable[[], None]] = None
 
             # Display immediately in chat container
             with chat_container:
-                with st.chat_message("user", avatar="👤"):
+                with st.chat_message("user"):
                     st.markdown(prompt_text)
 
             # Generate AI response
             st.session_state.ai_is_processing = True
             with chat_container:
-                with st.chat_message("assistant", avatar="🤖"):
+                with st.chat_message("assistant"):
                     with st.spinner(f"{active_config.model} is responding..."):
                         system_context = get_ai_system_prompt_with_evidence(profile)
                         success, reply_or_err = send_chat_message(
@@ -1315,13 +1337,13 @@ def render_ai_assistant_main(on_back_to_hub: Optional[Callable[[], None]] = None
                         st.error(reply_or_err)
                         err_msg = ChatMessage(
                             role="assistant",
-                            content=f"⚠️ **Request Failed:** {reply_or_err}\n\nPlease check your configuration in the sidebar and try again.",
+                            content=f"Request Failed: {reply_or_err}\n\nPlease check your configuration in the sidebar and try again.",
                             timestamp=time.strftime("%H:%M"),
                         )
                         st.session_state.ai_chat_messages.append(err_msg)
 
             st.session_state.ai_is_processing = False
-            st.rerun()
+            safe_rerun()
 
 
 def render_ai_assistant_page(on_back_to_hub: Optional[Callable[[], None]] = None) -> None:

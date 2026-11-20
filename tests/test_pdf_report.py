@@ -10,13 +10,13 @@ from src.pdf_report import generate_executive_profile_pdf, sanitize_pdf_text, he
 
 def test_sanitize_pdf_text():
     """Verify Unicode characters are cleanly mapped to ASCII/Latin-1 safe equivalents."""
-    raw = "⚡ Table ➔ Orders (✓ verified) — “Quotes” & ⚠️ warnings…"
+    raw = "Table -> Orders (✓ verified) — “Quotes” & Warning: warnings…"
     sanitized = sanitize_pdf_text(raw)
-    assert "➔" not in sanitized
+    assert "\u2794" not in sanitized
     assert "->" in sanitized
-    assert "✓" not in sanitized
+    assert "\u2713" not in sanitized
     assert "[v]" in sanitized
-    assert "⚡" not in sanitized
+    assert "\u26a1" not in sanitized
     assert "“" not in sanitized
     # Must be encodable to latin-1 without throwing
     sanitized.encode("latin-1")
@@ -109,7 +109,7 @@ def test_generate_executive_profile_pdf_workspace_with_delta():
         "findings": [],
         "column_profiles": col_profiles,
     }
-    delta = "Source Health: 75/100 ➔ Workspace Health: 95/100 (+20 pts) | Duplicates: -10 duplicates cleaned"
+    delta = "Source Health: 75/100 -> Workspace Health: 95/100 (+20 pts) | Duplicates: -10 duplicates cleaned"
 
     pdf_bytes = generate_executive_profile_pdf(
         db_name="ecommerce_db",

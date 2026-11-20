@@ -31,6 +31,7 @@ _CARD_DESCRIPTIONS: Dict[str, str] = {
     "adv_dates": "Detects mixed date formats and unifies them.",
     "boolean": "Standardizes true/false, Y/N and 1/0 values.",
     "numeric": "Converts text columns to INT, DECIMAL or DOUBLE.",
+    "source_sync": "Detects changes in the source table since last sync.",
     "ai_assistant": "Connect your AI model and chat with an intelligent assistant.",
     "ai_column_cleaning": "Analyze individual database columns, identify potential data-quality issues, and explore AI-assisted cleaning recommendations.",
 }
@@ -38,7 +39,7 @@ _CARD_DESCRIPTIONS: Dict[str, str] = {
 CLEANING_MODULES: List[Dict[str, str]] = [
     {
         "id": "hub",
-        "name": "🏠 Cleaning Hub",
+        "name": "Cleaning Hub",
         "title": "Cleaning Hub",
         "icon": "hub",
         "tooltip": "Overview of the workspace and your data preview.",
@@ -46,7 +47,7 @@ CLEANING_MODULES: List[Dict[str, str]] = [
     },
     {
         "id": "whitespace",
-        "name": "✂️ Whitespace Cleaning",
+        "name": "Whitespace Cleaning",
         "title": "Whitespace Cleaning",
         "icon": "whitespace",
         "tooltip": "Removes extra spaces, tabs and line breaks from text.",
@@ -54,7 +55,7 @@ CLEANING_MODULES: List[Dict[str, str]] = [
     },
     {
         "id": "blanks",
-        "name": "📝 Blank & NULL Values",
+        "name": "Blank & NULL Values",
         "title": "Blank & NULL Values",
         "icon": "blanks",
         "tooltip": "Finds empty and NULL values and replaces them with a value you choose.",
@@ -62,7 +63,7 @@ CLEANING_MODULES: List[Dict[str, str]] = [
     },
     {
         "id": "casing",
-        "name": "🔤 Text Casing",
+        "name": "Text Casing",
         "title": "Text Casing",
         "icon": "casing",
         "tooltip": "Converts text to lowercase, UPPERCASE or Title Case.",
@@ -70,7 +71,7 @@ CLEANING_MODULES: List[Dict[str, str]] = [
     },
     {
         "id": "duplicates",
-        "name": "🔁 Duplicate Handling",
+        "name": "Duplicate Handling",
         "title": "Duplicate Handling",
         "icon": "duplicates",
         "tooltip": "Finds repeated rows based on columns you pick.",
@@ -78,7 +79,7 @@ CLEANING_MODULES: List[Dict[str, str]] = [
     },
     {
         "id": "special_chars",
-        "name": "🔣 Special Character Cleaning",
+        "name": "Special Character Cleaning",
         "title": "Special Character Cleaning",
         "icon": "special_chars",
         "tooltip": "Removes or replaces unwanted special characters, control characters, and non-printable characters from text.",
@@ -86,7 +87,7 @@ CLEANING_MODULES: List[Dict[str, str]] = [
     },
     {
         "id": "dates",
-        "name": "📅 Date Formatting",
+        "name": "Date Formatting",
         "title": "Date Formatting",
         "icon": "dates",
         "tooltip": "Converts dates into one format you choose, like YYYY-MM-DD.",
@@ -94,7 +95,7 @@ CLEANING_MODULES: List[Dict[str, str]] = [
     },
     {
         "id": "adv_dates",
-        "name": "🗓️ Advanced Date Standardization",
+        "name": "Advanced Date Standardization",
         "title": "Advanced Date Standardization",
         "icon": "adv_dates",
         "tooltip": "Detects dates in mixed formats and converts them all to one standard.",
@@ -102,7 +103,7 @@ CLEANING_MODULES: List[Dict[str, str]] = [
     },
     {
         "id": "boolean",
-        "name": "☑️ Boolean Normalization",
+        "name": "Boolean Normalization",
         "title": "Boolean Normalization",
         "icon": "boolean",
         "tooltip": "Converts true, TRUE, t, Y, y into one consistent True/False or Yes/No.",
@@ -110,7 +111,7 @@ CLEANING_MODULES: List[Dict[str, str]] = [
     },
     {
         "id": "numeric",
-        "name": "🔢 Numeric Data Cleaning",
+        "name": "Numeric Data Cleaning",
         "title": "Numeric Data Cleaning",
         "icon": "numeric",
         "tooltip": "Scans text columns for numbers and converts them to INT, DECIMAL, or DOUBLE.",
@@ -118,7 +119,7 @@ CLEANING_MODULES: List[Dict[str, str]] = [
     },
     {
         "id": "ai_assistant",
-        "name": "🤖 AI Assistant",
+        "name": "AI Assistant",
         "title": "AI Assistant",
         "icon": "bot",
         "tooltip": "Connect your AI model and chat with an intelligent assistant.",
@@ -126,7 +127,7 @@ CLEANING_MODULES: List[Dict[str, str]] = [
     },
     {
         "id": "ai_column_cleaning",
-        "name": "🧠 AI Column Analysis and Cleaning",
+        "name": "AI Column Analysis and Cleaning",
         "title": "AI Column Analysis and Cleaning",
         "icon": "brain",
         "tooltip": "Analyze individual database columns, identify potential data-quality issues, and explore AI-assisted cleaning recommendations.",
@@ -633,9 +634,9 @@ def render_cleaning_tabs() -> str:
     Renders the modern 4-column SaaS grid of Cleaning Tool cards.
     Removes emojis from presentation and formats with clean typography and descriptions.
     """
-    current_sub = st.session_state.get("workspace_sub_tab", "🏠 Cleaning Hub")
+    current_sub = st.session_state.get("workspace_sub_tab", "Cleaning Hub")
     if current_sub not in CLEANING_TAB_NAMES:
-        current_sub = "🏠 Cleaning Hub"
+        current_sub = "Cleaning Hub"
         st.session_state.workspace_sub_tab = current_sub
 
     if st.session_state.get("_ws_sub_radio") != current_sub:

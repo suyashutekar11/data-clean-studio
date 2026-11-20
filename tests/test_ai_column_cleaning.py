@@ -20,19 +20,19 @@ def test_ai_column_cleaning_module_metadata():
     mod = target_mods[0]
 
     assert mod["title"] == "AI Column Analysis and Cleaning"
-    assert mod["name"] == "🧠 AI Column Analysis and Cleaning"
+    assert mod["name"] == "AI Column Analysis and Cleaning"
     assert mod["icon"] == "brain"
     expected_desc = "Analyze individual database columns, identify potential data-quality issues, and explore AI-assisted cleaning recommendations."
     assert mod["tooltip"] == expected_desc
     assert mod["description"] == expected_desc
     assert _CARD_DESCRIPTIONS.get("ai_column_cleaning") == expected_desc
-    assert "🧠 AI Column Analysis and Cleaning" in CLEANING_TAB_NAMES
+    assert "AI Column Analysis and Cleaning" in CLEANING_TAB_NAMES
 
 
 def test_ai_column_cleaning_canonical_nav_mapping():
     """Verify canonical navigation dictionary recognizes AI Column Analysis and Cleaning."""
     assert "AI Column Analysis and Cleaning" in _CANONICAL_NAV_MAP
-    assert _CANONICAL_NAV_MAP["AI Column Analysis and Cleaning"] == "🧠 AI Column Analysis and Cleaning"
+    assert _CANONICAL_NAV_MAP["AI Column Analysis and Cleaning"] == "AI Column Analysis and Cleaning"
 
 
 def test_chat_send_button_stays_enabled_for_new_follow_up_text():
@@ -795,7 +795,7 @@ def test_ai_column_view_renders_fallback_alert_when_ai_fails():
     st.session_state._ai_col_active_selection = ("employees", "performance_score_text")
     st.session_state._ai_col_chat_messages = [
         {"role": "user", "content": "Analyze this column...", "timestamp": "10:00"},
-        {"role": "assistant", "content": "⚠️ Error: HTTP 500: Failed to generate completions", "timestamp": "10:01"},
+        {"role": "assistant", "content": "Error: HTTP 500: Failed to generate completions", "timestamp": "10:01"},
     ]
 
     mock_engine = MagicMock()

@@ -12,9 +12,9 @@ Provides components and styling for the redesigned sidebar matching the referenc
 """
 
 from __future__ import annotations
+import streamlit as st
 import html
 from typing import Optional, Union
-import streamlit as st
 from ui.components import render_html
 
 
@@ -33,29 +33,72 @@ def get_sidebar_css() -> str:
         width: 326px !important;
     }
 
+    /* Collapse native header container so brand header sits at its true top position */
     [data-testid="stSidebarHeader"] {
-        height: 0 !important;
-        min-height: 0 !important;
         padding: 0 !important;
         margin: 0 !important;
+        height: 0 !important;
+        min-height: 0 !important;
+        overflow: hidden !important;
+        position: absolute !important;
+    }
+    [data-testid="stSidebarHeader"] [data-testid="stSidebarCollapseButton"],
+    [data-testid="stSidebarCollapseButton"] {
+        opacity: 0 !important;
+        position: absolute !important;
+        pointer-events: none !important;
+        height: 0 !important;
+        width: 0 !important;
+        overflow: hidden !important;
     }
 
     [data-testid="stSidebar"] > div:first-child,
     [data-testid="stSidebarContent"] {
-        padding: 24px 18px 36px 18px !important;
+        padding: 18px 16px 20px 16px !important;
         height: 100vh !important;
         overflow-y: auto !important;
         box-sizing: border-box !important;
         position: static !important;
+        scrollbar-width: thin !important;
+        scrollbar-color: rgba(148, 163, 184, 0.3) transparent !important;
+    }
+
+    /* Minimal Modern Custom Scrollbar (Whisper-thin 4px, zero browser clutter) */
+    [data-testid="stSidebar"]::-webkit-scrollbar,
+    [data-testid="stSidebarContent"]::-webkit-scrollbar,
+    [data-testid="stSidebarUserContent"]::-webkit-scrollbar {
+        width: 4px !important;
+        height: 4px !important;
+    }
+    [data-testid="stSidebar"]::-webkit-scrollbar-track,
+    [data-testid="stSidebarContent"]::-webkit-scrollbar-track,
+    [data-testid="stSidebarUserContent"]::-webkit-scrollbar-track {
+        background: transparent !important;
+    }
+    [data-testid="stSidebar"]::-webkit-scrollbar-thumb,
+    [data-testid="stSidebarContent"]::-webkit-scrollbar-thumb,
+    [data-testid="stSidebarUserContent"]::-webkit-scrollbar-thumb {
+        background: rgba(148, 163, 184, 0.3) !important;
+        border-radius: 9999px !important;
+        transition: background 0.2s ease !important;
+    }
+    [data-testid="stSidebar"]::-webkit-scrollbar-thumb:hover,
+    [data-testid="stSidebarContent"]::-webkit-scrollbar-thumb:hover,
+    [data-testid="stSidebarUserContent"]::-webkit-scrollbar-thumb:hover {
+        background: rgba(13, 148, 136, 0.6) !important;
     }
 
     [data-testid="stSidebarUserContent"] {
         position: static !important;
     }
 
+    /* Tighten vertical gap between blocks to eliminate unnecessary vertical scrolling */
+    [data-testid="stSidebar"] [data-testid="stVerticalBlock"] {
+        gap: 0.65rem !important;
+    }
+
     [data-testid="stSidebarUserContent"] > div > [data-testid="stVerticalBlock"] > div:not(:has(.sb-bottom-waves)),
     .sb-brand-wrapper,
-    .sb-promo-card,
     .sb-section-heading-row,
     [data-testid="stTextInput"],
     [data-testid="stNumberInput"],
@@ -81,32 +124,139 @@ def get_sidebar_css() -> str:
         overflow: visible !important;
     }
 
-    /* Hide default Streamlit collapse button visually while keeping it accessible in DOM */
-    [data-testid="stSidebarCollapseButton"] {
-        opacity: 0 !important;
-        position: absolute !important;
-        pointer-events: none !important;
-        height: 0 !important;
-        width: 0 !important;
-        overflow: hidden !important;
-    }
-
     /* ─── 2. Header & Branding ──────────────────────────────── */
     .sb-brand-wrapper {
         width: 100%;
-        margin-bottom: 16px;
+        margin-bottom: 12px;
     }
     .sb-brand-row {
         display: flex;
         align-items: center;
         justify-content: space-between;
         gap: 10px;
+        width: 100%;
     }
     .sb-brand-left {
         display: flex;
         align-items: center;
         gap: 12px;
         min-width: 0;
+    }
+
+    /* ─── 3. Professional 40x40px SaaS Sidebar Toggle Controls ── */
+    .sb-brand-toggle-btn {
+        width: 40px !important;
+        height: 40px !important;
+        min-width: 40px !important;
+        min-height: 40px !important;
+        border-radius: 12px !important;
+        background: #FFFFFF !important;
+        border: 1px solid rgba(34, 211, 238, 0.45) !important;
+        box-shadow: 0 2px 10px rgba(15, 23, 42, 0.08) !important;
+        color: #0F172A !important;
+        display: inline-flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        padding: 0 !important;
+        cursor: pointer !important;
+        transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1) !important;
+        outline: none !important;
+        flex-shrink: 0 !important;
+    }
+    .sb-brand-toggle-btn:hover {
+        background: #F0FDFA !important;
+        border-color: rgba(34, 211, 238, 0.85) !important;
+        color: #0D9488 !important;
+        box-shadow: 0 4px 14px rgba(6, 182, 212, 0.18) !important;
+        transform: translateY(-1px) !important;
+    }
+    .sb-brand-toggle-btn:active {
+        transform: translateY(0) !important;
+        box-shadow: 0 1px 4px rgba(6, 182, 212, 0.12) !important;
+    }
+    .sb-brand-toggle-btn svg {
+        width: 18px !important;
+        height: 18px !important;
+        stroke: currentColor !important;
+        stroke-width: 2.2 !important;
+        fill: none !important;
+        stroke-linecap: round !important;
+        stroke-linejoin: round !important;
+    }
+
+    /* Collapsed Sidebar Toggle Button (extreme top-left, 16px from edges) */
+    [data-testid="stSidebarCollapsedControl"],
+    [data-testid="stExpandSidebarButton"] {
+        position: fixed !important;
+        top: 16px !important;
+        left: 16px !important;
+        z-index: 99999 !important;
+        width: 40px !important;
+        height: 40px !important;
+        min-width: 40px !important;
+        min-height: 40px !important;
+        border-radius: 12px !important;
+        background: #FFFFFF !important;
+        border: 1px solid rgba(34, 211, 238, 0.45) !important;
+        box-shadow: 0 2px 10px rgba(15, 23, 42, 0.08) !important;
+        color: #0F172A !important;
+        display: flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        padding: 0 !important;
+        cursor: pointer !important;
+        transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1) !important;
+        outline: none !important;
+        font-size: 0 !important;
+    }
+    [data-testid="stExpandSidebarButton"] * {
+        display: none !important;
+    }
+    [data-testid="stExpandSidebarButton"]::after,
+    [data-testid="stSidebarCollapsedControl"] button::after {
+        content: '' !important;
+        display: block !important;
+        width: 18px !important;
+        height: 18px !important;
+        background-repeat: no-repeat !important;
+        background-position: center !important;
+        background-size: contain !important;
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='%230F172A' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m9 18 6-6-6-6'/%3E%3C/svg%3E") !important;
+        transition: transform 0.15s ease !important;
+    }
+    [data-testid="stSidebarCollapsedControl"]:hover,
+    [data-testid="stExpandSidebarButton"]:hover {
+        background: #F0FDFA !important;
+        border-color: rgba(34, 211, 238, 0.85) !important;
+        color: #0D9488 !important;
+        box-shadow: 0 4px 14px rgba(6, 182, 212, 0.18) !important;
+        transform: translateY(-1px) !important;
+    }
+    [data-testid="stSidebarCollapsedControl"]:hover::after,
+    [data-testid="stExpandSidebarButton"]:hover::after {
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='%230D9488' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m9 18 6-6-6-6'/%3E%3C/svg%3E") !important;
+    }
+    [data-testid="stSidebarCollapsedControl"]:active,
+    [data-testid="stExpandSidebarButton"]:active {
+        transform: translateY(0) !important;
+        box-shadow: 0 1px 4px rgba(6, 182, 212, 0.12) !important;
+    }
+    [data-testid="stSidebarCollapsedControl"] button {
+        width: 40px !important;
+        height: 40px !important;
+        min-width: 40px !important;
+        min-height: 40px !important;
+        border-radius: 12px !important;
+        background: transparent !important;
+        border: none !important;
+        box-shadow: none !important;
+        color: inherit !important;
+        display: flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        padding: 0 !important;
+        cursor: pointer !important;
+        outline: none !important;
     }
     .sb-brand-logo-sq {
         width: 44px;
@@ -137,84 +287,15 @@ def get_sidebar_css() -> str:
         margin-top: 2px;
         white-space: nowrap !important;
     }
-    .sb-collapse-btn {
-        width: 32px;
-        height: 32px;
-        border-radius: 8px;
-        background: #F1F5F9;
-        border: 1px solid #E2E8F0;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        cursor: pointer;
-        color: #64748B;
-        transition: all 140ms ease;
-        padding: 0;
-        flex-shrink: 0;
-    }
-    .sb-collapse-btn:hover {
-        background: #E2E8F0;
-        color: #0F172A;
-        border-color: #CBD5E1;
-        transform: scale(1.04);
-    }
     .sb-header-teal-divider {
-        height: 1px !important;
-        background: #E2E8F0 !important;
-        border-radius: 0 !important;
+        height: 2px;
+        background: #0D9488;
+        border-radius: 1px;
         margin-top: 14px;
         margin-bottom: 18px;
+        margin-top: 10px;
+        margin-bottom: 12px;
         width: 100%;
-    }
-
-    /* ─── 3. Promotional Card ───────────────────────────────── */
-    .sb-promo-card {
-        background: linear-gradient(135deg, #F0FDF9 0%, #E6FFFA 100%);
-        border: 1px solid #CCFBF1;
-        border-radius: 14px;
-        padding: 14px 14px 14px 16px;
-        margin-bottom: 20px;
-        box-shadow: 0 2px 10px rgba(13, 148, 136, 0.05);
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 12px;
-        box-sizing: border-box;
-        position: relative;
-        overflow: hidden;
-    }
-    .sb-promo-left {
-        flex: 1;
-        min-width: 0;
-    }
-    .sb-promo-icon-badge {
-        width: 26px;
-        height: 26px;
-        border-radius: 7px;
-        background: #CCFBF1;
-        border: 1px solid #99F6E4;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        margin-bottom: 8px;
-    }
-    .sb-promo-title {
-        font-size: 13px;
-        font-weight: 700;
-        color: #0F172A;
-        line-height: 1.25;
-        margin-bottom: 4px;
-    }
-    .sb-promo-desc {
-        font-size: 11px;
-        color: #64748B;
-        line-height: 1.38;
-    }
-    .sb-promo-right {
-        flex-shrink: 0;
-        display: flex;
-        align-items: center;
-        justify-content: center;
     }
 
     /* ─── 4. Section Title Heading ──────────────────────────── */
@@ -224,6 +305,8 @@ def get_sidebar_css() -> str:
         gap: 8px;
         margin-top: 4px;
         margin-bottom: 16px;
+        margin-top: 2px;
+        margin-bottom: 10px;
         width: 100%;
         box-sizing: border-box;
     }
@@ -328,7 +411,7 @@ def get_sidebar_css() -> str:
 
     /* ─── Input Container Boxes (Streamlit React-Aria & BaseWeb) ─── */
     [data-testid="stSidebar"] [data-testid="stTextInputRootElement"],
-    [data-testid="stSidebar"] [data-testid="stNumberInputContainer"] {
+    [data-testid="stSidebar"] [data-testid="stNumberInput"] [data-testid="stNumberInputContainer"] {
         background: #FFFFFF !important;
         border: 1px solid #E2E8F0 !important;
         border-radius: 10px !important;
@@ -343,9 +426,10 @@ def get_sidebar_css() -> str:
     }
 
     [data-testid="stSidebar"] [data-testid="stTextInputRootElement"]:focus-within,
-    [data-testid="stSidebar"] [data-testid="stNumberInputContainer"]:focus-within {
+    [data-testid="stSidebar"] [data-testid="stNumberInput"] [data-testid="stNumberInputContainer"]:focus-within {
         border-color: #0D9488 !important;
         box-shadow: 0 0 0 3px rgba(13, 148, 136, 0.15) !important;
+        background: #FFFFFF !important;
     }
 
     /* Left Icon Compartment (44px wide with subtle right border) */
@@ -454,6 +538,8 @@ def get_sidebar_css() -> str:
         box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04) !important;
         margin-top: 14px !important;
         margin-bottom: 14px !important;
+        margin-top: 8px !important;
+        margin-bottom: 8px !important;
         overflow: hidden !important;
     }
     [data-testid="stSidebar"] [data-testid="stExpander"] summary {
@@ -485,6 +571,8 @@ def get_sidebar_css() -> str:
         gap: 12px !important;
         margin-top: 4px !important;
         margin-bottom: 14px !important;
+        margin-top: 2px !important;
+        margin-bottom: 10px !important;
     }
 
     /* Test button (White outlined) */
@@ -544,6 +632,9 @@ def get_sidebar_css() -> str:
         padding: 14px 16px;
         margin-top: 14px;
         margin-bottom: 18px;
+        padding: 12px 14px;
+        margin-top: 10px;
+        margin-bottom: 12px;
         display: flex;
         align-items: center;
         justify-content: space-between;
@@ -559,6 +650,20 @@ def get_sidebar_css() -> str:
         background: #F0FDF4;
         border: 1px solid #BBF7D0;
         box-shadow: 0 2px 8px rgba(22, 163, 74, 0.05);
+    }
+    .sb-status-card.connecting {
+        background: #FFFBEB;
+        border: 1px solid #FDE68A;
+        box-shadow: 0 2px 8px rgba(217, 119, 6, 0.08);
+    }
+    .sb-status-dot.dot-amber {
+        background: #D97706;
+        box-shadow: 0 0 0 3px rgba(217, 119, 6, 0.25);
+        animation: dcPulseAmberDot 1.2s infinite ease-in-out;
+    }
+    @keyframes dcPulseAmberDot {
+        0%, 100% { transform: scale(1); opacity: 1; }
+        50% { transform: scale(1.2); opacity: 0.65; }
     }
     .sb-status-left {
         display: flex;
@@ -624,364 +729,246 @@ def get_sidebar_css() -> str:
         display: block !important;
     }
 
-    /* ─── Switch Connection: Ghost Button Expander ───────────── */
-    [data-testid="stSidebar"] [data-testid="stExpander"] {
-        border: none !important;
-        border-top: none !important;
-        border-bottom: none !important;
-        box-shadow: none !important;
-        background: transparent !important;
-        margin: 4px 0 !important;
-    }
-    [data-testid="stSidebar"] [data-testid="stExpander"] summary {
-        border: none !important;
-        border-top: none !important;
-        border-bottom: none !important;
-        background: transparent !important;
-        box-shadow: none !important;
-        padding: 6px 0 !important;
-        color: #475569 !important;
-        font-size: 13px !important;
-        font-weight: 500 !important;
-        border-radius: 6px !important;
-        height: 40px !important;
-        min-height: 40px !important;
-        transition: all 0.15s ease !important;
-        display: flex !important;
-        align-items: center !important;
-        width: 100% !important;
-    }
-    [data-testid="stSidebar"] [data-testid="stExpander"] summary:hover {
-        color: #0F766E !important;
-        background: rgba(15, 118, 110, 0.06) !important;
-    }
-    [data-testid="stSidebar"] [data-testid="stExpander"] summary:focus,
-    [data-testid="stSidebar"] [data-testid="stExpander"] summary:focus-visible {
-        outline: none !important;
-        box-shadow: none !important;
-    }
-    [data-testid="stSidebar"] [data-testid="stExpander"] [data-testid="stExpanderDetails"] {
-        border: 1px solid #E2E8F0 !important;
-        border-radius: 8px !important;
-        background: #FFFFFF !important;
-        padding: 12px !important;
-        margin-top: 6px !important;
+    /* ─── 10. Dark Theme Overrides ──────────────────────────── */
+    [data-theme="dark"] [data-testid="stSidebar"],
+    .dark-theme [data-testid="stSidebar"] {
+        background: linear-gradient(180deg, #0F172A 0%, #1E293B 55%, #064E3B 100%) !important;
+        border-right: 1px solid #334155 !important;
+        box-shadow: 2px 0 16px rgba(0, 0, 0, 0.35) !important;
     }
 
-    /* ─── Data Profiling Section Label & Menu Items ──────────── */
-    .sidebar-section-header,
-    .sb-profiling-label {
-        font-size: 12px !important;
-        font-weight: 500 !important;
-        color: #64748B !important;
-        text-transform: none !important;
-        letter-spacing: normal !important;
-        margin-top: 18px !important;
-        margin-bottom: 6px !important;
-        padding: 0 !important;
-        text-align: left !important;
+    [data-theme="dark"] .sb-brand-title,
+    .dark-theme .sb-brand-title {
+        color: #F8FAFC !important;
     }
-    div[class*="st-key-sb_prof_src_btn"] button,
-    div[class*="st-key-sb_prof_ws_btn"] button {
-        border: none !important;
-        box-shadow: none !important;
-        background: transparent !important;
-        color: #334155 !important;
-        font-size: 13px !important;
-        font-weight: 500 !important;
-        border-radius: 8px !important;
-        height: 40px !important;
-        min-height: 40px !important;
-        padding: 0 12px !important;
-        text-align: left !important;
-        display: flex !important;
-        align-items: center !important;
-        justify-content: flex-start !important;
-        gap: 10px !important;
-        width: 100% !important;
-        transition: background 0.15s ease, color 0.15s ease !important;
-    }
-    /* Table icon for Source Table Profiling — fixed 20px icon slot */
-    div[class*="st-key-sb_prof_src_btn"] button::before {
-        content: '' !important;
-        display: inline-block !important;
-        width: 20px !important;
-        height: 20px !important;
-        min-width: 20px !important;
-        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='%2364748B' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3v18'/%3E%3Crect width='18' height='18' x='3' y='3' rx='2'/%3E%3Cpath d='M3 9h18'/%3E%3Cpath d='M3 15h18'/%3E%3C/svg%3E") !important;
-        background-repeat: no-repeat !important;
-        background-size: contain !important;
-    }
-    /* Bar chart icon for Workspace Profiling — fixed 20px icon slot */
-    div[class*="st-key-sb_prof_ws_btn"] button::before {
-        content: '' !important;
-        display: inline-block !important;
-        width: 20px !important;
-        height: 20px !important;
-        min-width: 20px !important;
-        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='%2364748B' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cline x1='12' x2='12' y1='20' y2='10'/%3E%3Cline x1='18' x2='18' y1='20' y2='4'/%3E%3Cline x1='6' x2='6' y1='20' y2='16'/%3E%3C/svg%3E") !important;
-        background-repeat: no-repeat !important;
-        background-size: contain !important;
-    }
-    div[class*="st-key-sb_prof_src_btn"] button:hover,
-    div[class*="st-key-sb_prof_ws_btn"] button:hover {
-        background: rgba(15, 118, 110, 0.08) !important;
-        color: #0F766E !important;
-    }
-    div[class*="st-key-sb_prof_src_btn"] button:hover::before {
-        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='%230F766E' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3v18'/%3E%3Crect width='18' height='18' x='3' y='3' rx='2'/%3E%3Cpath d='M3 9h18'/%3E%3Cpath d='M3 15h18'/%3E%3C/svg%3E") !important;
-    }
-    div[class*="st-key-sb_prof_ws_btn"] button:hover::before {
-        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='%230F766E' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cline x1='12' x2='12' y1='20' y2='10'/%3E%3Cline x1='18' x2='18' y1='20' y2='4'/%3E%3Cline x1='6' x2='6' y1='20' y2='16'/%3E%3C/svg%3E") !important;
-    }
-    div[class*="st-key-sb_prof_src_btn"]:has(button[kind="primary"]) button,
-    div[class*="st-key-sb_prof_ws_btn"]:has(button[kind="primary"]) button {
-        background: #F0FDFA !important;
-        color: #0F766E !important;
-        font-weight: 600 !important;
-    }
-    div[class*="st-key-sb_prof_src_btn"]:has(button[kind="primary"]) button::before {
-        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='%230F766E' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3v18'/%3E%3Crect width='18' height='18' x='3' y='3' rx='2'/%3E%3Cpath d='M3 9h18'/%3E%3Cpath d='M3 15h18'/%3E%3C/svg%3E") !important;
-    }
-    div[class*="st-key-sb_prof_ws_btn"]:has(button[kind="primary"]) button::before {
-        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='%230F766E' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cline x1='12' x2='12' y1='20' y2='10'/%3E%3Cline x1='18' x2='18' y1='20' y2='4'/%3E%3Cline x1='6' x2='6' y1='20' y2='16'/%3E%3C/svg%3E") !important;
-    }
-    div[class*="st-key-sb_prof_src_btn_disabled"] button,
-    div[class*="st-key-sb_prof_ws_btn_disabled"] button,
-    div[class*="st-key-sb_prof_ws_btn_disabled_no_ws"] button {
-        border: none !important;
-        box-shadow: none !important;
-        background: transparent !important;
+
+    [data-theme="dark"] .sb-brand-sub,
+    .dark-theme .sb-brand-sub {
         color: #94A3B8 !important;
-        font-size: 13px !important;
-        border-radius: 8px !important;
-        height: 40px !important;
-        min-height: 40px !important;
-        padding: 0 12px !important;
-        text-align: left !important;
-        display: flex !important;
-        align-items: center !important;
-        justify-content: flex-start !important;
-        gap: 10px !important;
-        width: 100% !important;
-    }
-    div[class*="st-key-sb_prof_src_btn_disabled"] button::before {
-        content: '' !important;
-        display: inline-block !important;
-        width: 18px !important;
-        height: 18px !important;
-        min-width: 18px !important;
-        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='%2394A3B8' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3v18'/%3E%3Crect width='18' height='18' x='3' y='3' rx='2'/%3E%3Cpath d='M3 9h18'/%3E%3Cpath d='M3 15h18'/%3E%3C/svg%3E") !important;
-        background-repeat: no-repeat !important;
-        background-size: contain !important;
-    }
-    div[class*="st-key-sb_prof_ws_btn_disabled"] button::before,
-    div[class*="st-key-sb_prof_ws_btn_disabled_no_ws"] button::before {
-        content: '' !important;
-        display: inline-block !important;
-        width: 18px !important;
-        height: 18px !important;
-        min-width: 18px !important;
-        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='%2394A3B8' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cline x1='12' x2='12' y1='20' y2='10'/%3E%3Cline x1='18' x2='18' y1='20' y2='4'/%3E%3Cline x1='6' x2='6' y1='20' y2='16'/%3E%3C/svg%3E") !important;
-        background-repeat: no-repeat !important;
-        background-size: contain !important;
     }
 
-    /* ─── Pinned Destructive Disconnect Button ────────────────── */
-    .sb-disconnect-divider {
-        margin-top: 24px !important;
-        padding-top: 14px !important;
-        border-top: 1px solid #E2E8F0 !important;
-        width: 100% !important;
+    [data-theme="dark"] .sb-brand-toggle-btn,
+    .dark-theme .sb-brand-toggle-btn,
+    [data-theme="dark"] [data-testid="stSidebarCollapsedControl"],
+    .dark-theme [data-testid="stSidebarCollapsedControl"],
+    [data-theme="dark"] [data-testid="stExpandSidebarButton"],
+    .dark-theme [data-testid="stExpandSidebarButton"],
+    [data-theme="dark"] [data-testid="stSidebarCollapsedControl"] button,
+    .dark-theme [data-testid="stSidebarCollapsedControl"] button {
+        background: #1E293B !important;
+        border-color: #334155 !important;
+        color: #F8FAFC !important;
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25) !important;
     }
-    div[class*="st-key-sb_disconnect_btn"] {
-        margin-top: 12px !important;
-        width: 100% !important;
+    [data-theme="dark"] [data-testid="stExpandSidebarButton"]::after,
+    .dark-theme [data-testid="stExpandSidebarButton"]::after {
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='%23F8FAFC' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m9 18 6-6-6-6'/%3E%3C/svg%3E") !important;
     }
-    div[class*="st-key-sb_disconnect_btn"] button {
-        background: #FFFFFF !important;
-        background-color: #FFFFFF !important;
-        border: 1px solid #FECDD3 !important;
-        color: #DC2626 !important;
-        font-weight: 600 !important;
-        font-size: 13px !important;
-        border-radius: 8px !important;
-        width: 100% !important;
-        height: 40px !important;
-        min-height: 40px !important;
-        display: inline-flex !important;
-        align-items: center !important;
-        justify-content: center !important;
-        gap: 8px !important;
-        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04) !important;
-        transition: all 0.15s ease !important;
+    [data-theme="dark"] .sb-brand-toggle-btn:hover,
+    .dark-theme .sb-brand-toggle-btn:hover,
+    [data-theme="dark"] [data-testid="stSidebarCollapsedControl"]:hover,
+    .dark-theme [data-testid="stSidebarCollapsedControl"]:hover,
+    [data-theme="dark"] [data-testid="stExpandSidebarButton"]:hover,
+    .dark-theme [data-testid="stExpandSidebarButton"]:hover,
+    [data-theme="dark"] [data-testid="stSidebarCollapsedControl"] button:hover,
+    .dark-theme [data-testid="stSidebarCollapsedControl"] button:hover {
+        background: #0F2926 !important;
+        border-color: #115E59 !important;
+        color: #2DD4BF !important;
+        box-shadow: 0 4px 12px rgba(45, 212, 191, 0.2) !important;
+        transform: translateY(-1px) !important;
     }
-    div[class*="st-key-sb_disconnect_btn"] button::before {
-        content: '' !important;
-        display: inline-block !important;
-        width: 18px !important;
-        height: 18px !important;
-        min-width: 18px !important;
-        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='%23DC2626' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4'/%3E%3Cpolyline points='16 17 21 12 16 7'/%3E%3Cline x1='21' x2='9' y1='12' y2='12'/%3E%3C/svg%3E") !important;
-        background-repeat: no-repeat !important;
-        background-size: contain !important;
+
+    /* Dark Mode Minimal Scrollbar */
+    [data-theme="dark"] [data-testid="stSidebarContent"]::-webkit-scrollbar-thumb,
+    .dark-theme [data-testid="stSidebarContent"]::-webkit-scrollbar-thumb,
+    [data-theme="dark"] [data-testid="stSidebarUserContent"]::-webkit-scrollbar-thumb,
+    .dark-theme [data-testid="stSidebarUserContent"]::-webkit-scrollbar-thumb {
+        background: rgba(148, 163, 184, 0.2) !important;
     }
-    div[class*="st-key-sb_disconnect_btn"] button:hover {
-        background: #FFF1F2 !important;
-        background-color: #FFF1F2 !important;
-        border-color: #FDA4AF !important;
-        color: #B91C1C !important;
+    [data-theme="dark"] [data-testid="stSidebarContent"]::-webkit-scrollbar-thumb:hover,
+    .dark-theme [data-testid="stSidebarContent"]::-webkit-scrollbar-thumb:hover,
+    [data-theme="dark"] [data-testid="stSidebarUserContent"]::-webkit-scrollbar-thumb:hover,
+    .dark-theme [data-testid="stSidebarUserContent"]::-webkit-scrollbar-thumb:hover {
+        background: rgba(45, 212, 191, 0.5) !important;
     }
-    div[class*="st-key-sb_disconnect_btn"] button:hover::before {
-        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='%23B91C1C' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4'/%3E%3Cpolyline points='16 17 21 12 16 7'/%3E%3Cline x1='21' x2='9' y1='12' y2='12'/%3E%3C/svg%3E") !important;
+
+    [data-theme="dark"] .sb-sec-text,
+    .dark-theme .sb-sec-text {
+        color: #94A3B8 !important;
     }
-    div[class*="st-key-sb_disconnect_btn"] button p {
-        color: #DC2626 !important;
+    [data-theme="dark"] .sb-sec-line,
+    .dark-theme .sb-sec-line {
+        background: #334155 !important;
     }
-    div[class*="st-key-sb_disconnect_btn"] button:hover p {
-        color: #B91C1C !important;
+
+    [data-theme="dark"] [data-testid="stSidebar"] label[data-testid="stWidgetLabel"] p,
+    .dark-theme [data-testid="stSidebar"] label[data-testid="stWidgetLabel"] p {
+        color: #F1F5F9 !important;
+    }
+
+    [data-theme="dark"] [data-testid="stSidebar"] [data-testid="stTextInputRootElement"],
+    [data-testid="stSidebar"] [data-testid="stNumberInputContainer"],
+    .dark-theme [data-testid="stSidebar"] [data-testid="stTextInputRootElement"],
+    .dark-theme [data-testid="stSidebar"] [data-testid="stNumberInputContainer"] {
+        background: #1E293B !important;
+        border-color: #334155 !important;
+    }
+    [data-theme="dark"] [data-testid="stSidebar"] [data-testid="stTextInputRootElement"]::before,
+    [data-theme="dark"] [data-testid="stSidebar"] [data-testid="stNumberInputContainer"]::before,
+    .dark-theme [data-testid="stSidebar"] [data-testid="stTextInputRootElement"]::before,
+    .dark-theme [data-testid="stSidebar"] [data-testid="stNumberInputContainer"]::before {
+        background-color: #0F172A !important;
+        border-right-color: #334155 !important;
+    }
+    [data-theme="dark"] [data-testid="stSidebar"] input[data-testid="stTextInputField"],
+    [data-theme="dark"] [data-testid="stSidebar"] input[data-testid="stNumberInputField"],
+    [data-theme="dark"] [data-testid="stSidebar"] [data-testid="stTextInputRootElement"] input,
+    [data-theme="dark"] [data-testid="stSidebar"] [data-testid="stNumberInputContainer"] input,
+    .dark-theme [data-testid="stSidebar"] input[data-testid="stTextInputField"],
+    .dark-theme [data-testid="stSidebar"] input[data-testid="stNumberInputField"] {
+        color: #F8FAFC !important;
+    }
+
+    [data-theme="dark"] [data-testid="stSidebar"] [data-testid="stExpander"],
+    .dark-theme [data-testid="stSidebar"] [data-testid="stExpander"] {
+        background: #1E293B !important;
+        border-color: #334155 !important;
+    }
+    [data-theme="dark"] [data-testid="stSidebar"] [data-testid="stExpander"] summary,
+    .dark-theme [data-testid="stSidebar"] [data-testid="stExpander"] summary {
+        color: #F8FAFC !important;
+    }
+    [data-theme="dark"] [data-testid="stSidebar"] [data-testid="stExpander"] summary p,
+    .dark-theme [data-testid="stSidebar"] [data-testid="stExpander"] summary p {
+        color: #F8FAFC !important;
+    }
+
+    [data-theme="dark"] [data-testid="stSidebar"] [data-testid="stHorizontalBlock"] > div:first-child button,
+    .dark-theme [data-testid="stSidebar"] [data-testid="stHorizontalBlock"] > div:first-child button {
+        background: #1E293B !important;
+        border-color: #334155 !important;
+        color: #F8FAFC !important;
+    }
+    [data-theme="dark"] [data-testid="stSidebar"] [data-testid="stHorizontalBlock"] > div:first-child button:hover,
+    .dark-theme [data-testid="stSidebar"] [data-testid="stHorizontalBlock"] > div:first-child button:hover {
+        background: #334155 !important;
+        border-color: #475569 !important;
+    }
+
+    [data-theme="dark"] .sb-status-card.disconnected,
+    .dark-theme .sb-status-card.disconnected {
+        background: #4C0519 !important;
+        border-color: #881337 !important;
+    }
+    [data-theme="dark"] .sb-status-card.disconnected .sb-status-title,
+    .dark-theme .sb-status-card.disconnected .sb-status-title {
+        color: #FECDD3 !important;
+    }
+    [data-theme="dark"] .sb-status-card.disconnected .sb-status-desc,
+    .dark-theme .sb-status-card.disconnected .sb-status-desc {
+        color: #FDA4AF !important;
+    }
+
+    [data-theme="dark"] .sb-status-card.connected,
+    .dark-theme .sb-status-card.connected {
+        background: #064E3B !important;
+        border-color: #047857 !important;
+    }
+    [data-theme="dark"] .sb-status-card.connected .sb-status-title,
+    .dark-theme .sb-status-card.connected .sb-status-title {
+        color: #A7F3D0 !important;
+    }
+    [data-theme="dark"] .sb-status-card.connected .sb-status-desc,
+    .dark-theme .sb-status-card.connected .sb-status-desc {
+        color: #6EE7B7 !important;
+    }
+
+    [data-theme="dark"] .sb-status-card.connecting,
+    .dark-theme .sb-status-card.connecting {
+        background: #451A03 !important;
+        border-color: #78350F !important;
+    }
+    [data-theme="dark"] .sb-status-card.connecting .sb-status-title,
+    .dark-theme .sb-status-card.connecting .sb-status-title {
+        color: #FDE68A !important;
+    }
+    [data-theme="dark"] .sb-status-card.connecting .sb-status-desc,
+    .dark-theme .sb-status-card.connecting .sb-status-desc {
+        color: #FCD34D !important;
+    }
+
+    [data-theme="dark"] div[class*="st-key-sb_prof_src_btn"] button,
+    [data-theme="dark"] div[class*="st-key-sb_prof_ws_btn"] button,
+    .dark-theme div[class*="st-key-sb_prof_src_btn"] button,
+    .dark-theme div[class*="st-key-sb_prof_ws_btn"] button {
+        background: #1E293B !important;
+        border-color: #334155 !important;
+        color: #F8FAFC !important;
+    }
+    [data-theme="dark"] div[class*="st-key-sb_prof_src_btn"] button:hover,
+    [data-theme="dark"] div[class*="st-key-sb_prof_ws_btn"] button:hover,
+    .dark-theme div[class*="st-key-sb_prof_src_btn"] button:hover,
+    .dark-theme div[class*="st-key-sb_prof_ws_btn"] button:hover {
+        background: #334155 !important;
+        border-color: #3B82F6 !important;
+        color: #60A5FA !important;
+    }
+
+    [data-theme="dark"] div[class*="st-key-sb_disconnect_btn"] button,
+    .dark-theme div[class*="st-key-sb_disconnect_btn"] button {
+        background: #450A0A !important;
+        border-color: #7F1D1D !important;
+        color: #FCA5A5 !important;
+    }
+    [data-theme="dark"] div[class*="st-key-sb_disconnect_btn"] button:hover,
+    .dark-theme div[class*="st-key-sb_disconnect_btn"] button:hover {
+        background: #7F1D1D !important;
+        border-color: #991B1B !important;
+        color: #FEE2E2 !important;
     }
     </style>
     """
 
 
-def render_sidebar_brand_redesign(
-    connected: Optional[bool] = None,
-    host: Optional[str] = None,
-    port: Optional[Union[str, int]] = None,
-    username: Optional[str] = None,
-    server_ver: Optional[str] = None,
-) -> None:
-    """Renders the top branding header with mint square logo, titles, collapse button, compact connection line, and teal divider."""
-    is_conn = connected if connected is not None else st.session_state.get("connected", False)
-    cfg = st.session_state.get("conn_config", {})
-    h = host if host is not None else cfg.get("host", "localhost")
-    p = port if port is not None else cfg.get("port", 3306)
-    u = username if username is not None else cfg.get("username", "root")
-
-    ver = server_ver
-    if ver is None and st.session_state.get("engine"):
-        try:
-            v_info = st.session_state.engine.dialect.server_version_info
-            if v_info:
-                ver = f"MySQL {'.'.join(map(str, v_info[:2]))}"
-        except Exception:
-            ver = "MySQL 8.0"
-    if not ver:
-        ver = "MySQL 8.0"
-
-    conn_line_markup = ""
-    if is_conn:
-        conn_line_markup = f"""
-        <div class="sb-conn-compact-line" style="margin-top: 8px; margin-bottom: 4px; padding: 6px 10px; background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 8px;">
-            <div style="display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: #0F172A;">
-                <span style="width: 7.5px; height: 7.5px; border-radius: 50%; background: #10B981; display: inline-block; flex-shrink: 0; box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.2);"></span>
-                <span>{html.escape(str(h))}:{html.escape(str(p))}</span>
-            </div>
-            <div style="font-size: 11px; color: #64748B; margin-left: 13.5px; margin-top: 1px;">
-                {html.escape(str(u))}, {html.escape(str(ver))}
-            </div>
-        </div>
-        """
-
-    brand_html = f"""
-    <div class="sb-brand-wrapper">
-        <div class="sb-brand-row">
-            <div class="sb-brand-left">
-                <div class="sb-brand-logo-sq">
-                    <svg width="22" height="24" viewBox="0 0 24 26" fill="none">
-                        <path d="M12 1L2 5.5V12C2 18.5 6.3 24.3 12 25.8C17.7 24.3 22 18.5 22 12V5.5L12 1Z" fill="#0284C7" stroke="#38BDF8" stroke-width="1.3"/>
-                        <path d="M12 4.5L5 8V12C5 16.5 8 20.8 12 22C16 20.8 19 16.5 19 12V8L12 4.5Z" fill="#38BDF8" fill-opacity="0.4"/>
-                    </svg>
-                </div>
-                <div>
-                    <div class="sb-brand-title">DataClean Studio</div>
-                    <div class="sb-brand-sub">Connection Manager</div>
-                </div>
-            </div>
-            <button type="button" class="sb-collapse-btn" title="Collapse sidebar" onclick="
-                try {{
-                    var colBtn = window.parent.document.querySelector('[data-testid=\\'stSidebarCollapseButton\\'] button') || document.querySelector('[data-testid=\\'stSidebarCollapseButton\\'] button');
-                    if (colBtn) colBtn.click();
-                }} catch(e) {{}}
-            ">
-                <svg width="14" height="14" viewBox="0 0 24 26" fill="none" stroke="#64748B" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                    <polyline points="11 17 6 12 11 7"></polyline>
-                    <polyline points="18 17 13 12 18 7"></polyline>
-                </svg>
-            </button>
-        </div>
-        {conn_line_markup}
-        <div class="sb-header-teal-divider"></div>
-    </div>
-    """
-    render_html(brand_html)
-
-
-def render_sidebar_promo_card() -> None:
-    """Renders the pale mint promotional card with 3D teal database stack & shield illustration."""
-    html = """
-    <div class="sb-promo-card">
-        <div class="sb-promo-left">
-            <div class="sb-promo-icon-badge">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none">
-                    <path d="M12 2C6.48 2 2 4.24 2 7V17C2 19.76 6.48 22 12 22C17.52 22 22 19.76 22 17V7C22 4.24 17.52 2 12 2Z" fill="#CCFBF1" stroke="#0D9488" stroke-width="1.8"/>
-                    <path d="M12 11L7 13.5V17C7 20 9.5 21.8 12 22C14.5 21.8 17 20 17 17V13.5L12 11Z" fill="#0D9488"/>
-                </svg>
-            </div>
-            <div class="sb-promo-title">Secure Database Connection</div>
-            <div class="sb-promo-desc">Connect to your MySQL database to start cleaning and analyzing your data.</div>
-        </div>
-        <div class="sb-promo-right">
-            <svg width="74" height="66" viewBox="0 0 100 90" fill="none" xmlns="http://www.w3.org/2000/svg">
-                <!-- Ground glow -->
-                <ellipse cx="50" cy="74" rx="36" ry="12" fill="#99F6E4" fill-opacity="0.45"/>
-                <!-- Bottom cylinder -->
-                <path d="M22 48 C22 42 78 42 78 48 V62 C78 68 22 68 22 62 Z" fill="url(#db-grad-base)"/>
-                <ellipse cx="50" cy="48" rx="28" ry="8" fill="url(#db-grad-top)"/>
-                <!-- Middle cylinder -->
-                <path d="M22 34 C22 28 78 28 78 34 V48 C78 54 22 54 22 48 Z" fill="url(#db-grad-base)"/>
-                <ellipse cx="50" cy="34" rx="28" ry="8" fill="url(#db-grad-top)"/>
-                <!-- Top cylinder -->
-                <path d="M22 20 C22 14 78 14 78 20 V34 C78 40 22 40 22 34 Z" fill="url(#db-grad-base)"/>
-                <ellipse cx="50" cy="20" rx="28" ry="8" fill="url(#db-grad-cap)"/>
-                <ellipse cx="50" cy="20" rx="24" ry="6" fill="#5EEAD4" fill-opacity="0.6"/>
-                <!-- Grooves -->
-                <path d="M22 34 C28 38 72 38 78 34" stroke="#042F2E" stroke-width="1.2" stroke-opacity="0.25"/>
-                <path d="M22 48 C28 52 72 52 78 48" stroke="#042F2E" stroke-width="1.2" stroke-opacity="0.25"/>
-                <!-- Shield badge on front -->
-                <path d="M68 36 L52 42 V54 C52 64 68 70 68 70 C68 70 84 64 84 54 V42 L68 36 Z" fill="url(#shield-grad)"/>
-                <path d="M68 38.5 L54.5 43.5 V53.5 C54.5 61.5 68 67 68 67 C68 67 81.5 61.5 81.5 53.5 V43.5 L68 38.5 Z" stroke="#CCFBF1" stroke-width="1.5" fill="none"/>
-                <path d="M64 52 L67 55 L73 48" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
-                <!-- Dots -->
-                <circle cx="82" cy="18" r="2.5" fill="#10B981"/>
-                <circle cx="88" cy="28" r="1.5" fill="#34D399"/>
-                <defs>
-                    <linearGradient id="db-grad-base" x1="22" y1="20" x2="78" y2="60" gradientUnits="userSpaceOnUse">
-                        <stop stop-color="#0F766E"/>
-                        <stop offset="0.5" stop-color="#0D9488"/>
-                        <stop offset="1" stop-color="#044E46"/>
-                    </linearGradient>
-                    <linearGradient id="db-grad-top" x1="22" y1="26" x2="78" y2="26" gradientUnits="userSpaceOnUse">
-                        <stop stop-color="#14B8A6"/>
-                        <stop offset="0.5" stop-color="#2DD4BF"/>
-                        <stop offset="1" stop-color="#0F766E"/>
-                    </linearGradient>
-                    <linearGradient id="db-grad-cap" x1="22" y1="12" x2="78" y2="12" gradientUnits="userSpaceOnUse">
-                        <stop stop-color="#2DD4BF"/>
-                        <stop offset="0.5" stop-color="#5EEAD4"/>
-                        <stop offset="1" stop-color="#0D9488"/>
-                    </linearGradient>
-                    <linearGradient id="shield-grad" x1="52" y1="36" x2="84" y2="70" gradientUnits="userSpaceOnUse">
-                        <stop stop-color="#0284C7"/>
-                        <stop offset="0.5" stop-color="#0369A1"/>
-                        <stop offset="1" stop-color="#0C4A6E"/>
-                    </linearGradient>
-                </defs>
-            </svg>
-        </div>
-    </div>
-    """
+def render_sidebar_brand_redesign() -> None:
+    """Renders the top branding header with mint square logo, titles, and teal divider."""
+    """Renders the top branding header with mint square logo, titles, toggle button, and teal divider."""
+    html = (
+        '<div class="sb-brand-wrapper">'
+        '    <div class="sb-brand-row">'
+        '        <div class="sb-brand-left">'
+        '            <div class="sb-brand-logo-sq">'
+        '                <svg width="22" height="24" viewBox="0 0 24 26" fill="none">'
+        '                    <path d="M12 1L2 5.5V12C2 18.5 6.3 24.3 12 25.8C17.7 24.3 22 18.5 22 12V5.5L12 1Z" fill="#0284C7" stroke="#38BDF8" stroke-width="1.3"/>'
+        '                    <path d="M12 4.5L5 8V12C5 16.5 8 20.8 12 22C16 20.8 19 16.5 19 12V8L12 4.5Z" fill="#38BDF8" fill-opacity="0.4"/>'
+        '                </svg>'
+        '            </div>'
+        '            <div>'
+        '                <div class="sb-brand-title">DataClean Studio</div>'
+        '                <div class="sb-brand-sub">Connection Manager</div>'
+        '            </div>'
+        '        </div>'
+        '        <button class="sb-brand-toggle-btn" id="dc-sidebar-toggle-btn" title="Collapse Sidebar" aria-label="Collapse Sidebar" onclick="'
+        '            try {'
+        '                var doc = window.parent ? window.parent.document : document;'
+        '                var btn = doc.querySelector(\'[data-testid=\"stSidebarCollapseButton\"] button, [data-testid=\"stSidebarCollapseButton\"], [data-testid=\"stSidebarHeader\"] button, button[kind=\"header\"]\');'
+        '                if (btn) {'
+        '                    btn.click();'
+        '                } else {'
+        '                    var local = document.querySelector(\'[data-testid=\"stSidebarCollapseButton\"] button, [data-testid=\"stSidebarCollapseButton\"]\');'
+        '                    if (local) local.click();'
+        '                }'
+        '            } catch(e) { console.warn(e); }'
+        '        ">'
+        '            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">'
+        '                <path d="m15 18-6-6 6-6"/>'
+        '            </svg>'
+        '        </button>'
+        '    </div>'
+        '    <div class="sb-header-teal-divider"></div>'
+        '</div>'
+    )
     render_html(html)
 
 
@@ -1011,8 +998,11 @@ def render_sidebar_status_card_redesign(
     host: str = "",
     username: str = "",
     server_ver: str = "",
+    connecting: bool = False,
 ) -> None:
-    """Renders the connection status card (pale pink Disconnected / pale green Connected)."""
+    """Renders the connection status card (pale pink Disconnected / amber Connecting / pale green Connected)."""
+    is_connecting = connecting or st.session_state.get("is_connecting", False)
+
     if connected:
         html = f"""
         <div class="sb-status-card connected">
@@ -1027,6 +1017,24 @@ def render_sidebar_status_card_redesign(
                 <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#10B981" stroke-width="2">
                     <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path>
                     <polyline points="22 4 12 14.01 9 11.01"></polyline>
+                </svg>
+            </div>
+        </div>
+        """
+    elif is_connecting:
+        html = f"""
+        <div class="sb-status-card connecting">
+            <div class="sb-status-left">
+                <div class="sb-status-dot dot-amber"></div>
+                <div>
+                    <div class="sb-status-title">Connecting...</div>
+                    <div class="sb-status-desc">Handshake with {html.escape(str(host or 'MySQL server'))}</div>
+                </div>
+            </div>
+            <div class="sb-status-right">
+                <svg width="28" height="28" viewBox="0 0 24 24" fill="none" style="animation: dcSpin 800ms linear infinite;">
+                    <circle cx="12" cy="12" r="9" stroke="#D97706" stroke-opacity="0.25" stroke-width="2.5"></circle>
+                    <path d="M12 3a9 9 0 0 1 9 9" stroke="#D97706" stroke-width="2.5" stroke-linecap="round"></path>
                 </svg>
             </div>
         </div>

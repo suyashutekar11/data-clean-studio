@@ -19,3 +19,6 @@ SVG/
 *.md
 *.docx
 *.txt
+*.env
+*.env.*
+.streamlit/secrets.toml

@@ -8,9 +8,45 @@ from typing import Any, Dict, List, Optional, Tuple
 from sqlalchemy import inspect, text
 from fpdf import FPDF
 
+# ═════════════════════════════════════════════════════════════════════
+# Safe Rerun Guard — Prevents React DOM "removeChild" NotFoundError
+# ═════════════════════════════════════════════════════════════════════
+# This error occurs when Streamlit's React reconciliation tries to remove
+# a DOM node that has already been removed. Common causes:
+#   - Rapid consecutive safe_rerun() calls
+#   - Dynamic widget keys (e.g., dup_remove_{rid}) changing between runs
+#   - Session state mutations during render
+#
+# Guard: debounces reruns to 500ms minimum interval and tracks pending state.
+# Usage: Replace safe_rerun() with safe_rerun() in hot paths.
+
+
+def safe_rerun() -> None:
+    """
+    Debounced wrapper around safe_rerun() that prevents React DOM
+    removeChild NotFoundError by ensuring at least 500ms between reruns.
+    """
+    if st.session_state.get("_rerun_pending", False):
+        return
+    now = time.time()
+    last = st.session_state.get("_last_rerun_time", 0.0)
+    if now - last < 0.5:
+        return
+    st.session_state._last_rerun_time = now
+    st.session_state._rerun_pending = True
+    try:
+        st.rerun()
+    except Exception:
+        # Swallow React DOM reconciliation errors during rerun
+        pass
+    finally:
+        st.session_state._rerun_pending = False
+
 from src.connection import MySQLConnectionManager
 from src.metadata import MySQLMetadataInspector
 from src.staging import (
+    CLEANING_SUFFIX,
+    _make_safe_table_name,
     detect_duplicates_workspace,
     remove_duplicates_workspace,
     remove_duplicates_by_row_ids,
@@ -78,15 +114,28 @@ from src.staging import (
 from src.profiling import profile_source_table, profile_workspace
 from src.pdf_report import generate_executive_profile_pdf
 from ui.theme import inject_theme
+from ui.loading import inject_loading_system
 from ui.main_navigation import render_main_navigation
 from ui.credential_dialog import is_credential_error, render_credential_error_dialog
 from ui.sidebar_view import (
     get_sidebar_css,
     render_sidebar_brand_redesign,
-    render_sidebar_promo_card,
     render_sidebar_section_heading,
     render_sidebar_status_card_redesign,
     render_sidebar_bottom_waves,
+)
+from ui.schema_inspection_view import (
+    get_schema_inspection_css,
+    render_schema_inspection_header,
+    render_schema_structure_tab,
+    render_live_data_preview_tab,
+)
+from ui.data_quality_profile_view import (
+    get_data_quality_profile_css,
+    render_dqp_target_banner,
+    render_dqp_summary_row,
+    render_dqp_column_profiles_table,
+    render_dqp_findings_view,
 )
 from ui.components import (
     render_sandbox_banner,
@@ -105,6 +154,7 @@ from ui.ai_assistant_view import (
     render_ai_assistant_main,
 )
 from ui.ai_column_cleaning_view import render_ai_column_cleaning_view
+from ui.source_sync_view import render_source_sync_view
 
 # ============================================================
 # Page Configuration
@@ -323,7 +373,7 @@ def show_alert(
     )
     if dismissed:
         st.session_state[alert_key] = False
-        st.rerun()
+        safe_rerun()
     
     # Hide checkbox visually but keep it in DOM for JavaScript
     render_html(f"""
@@ -602,6 +652,57 @@ def inject_global_css(palette: str = "dark") -> None:
         color: #60A5FA !important;
         border-color: rgba(59, 130, 246, 0.45) !important;
         transform: scale(1.04) !important;
+    }}
+
+    /* Single Sidebar Toggle Button — rendered outside the sidebar block */
+    .sb-toggle-btn {{
+        position: fixed;
+        z-index: 1000;
+        width: 40px;
+        height: 40px;
+        border-radius: 12px;
+        background: rgba(255, 255, 255, 0.85);
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+        border: 1px solid rgba(226, 232, 240, 0.5);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        color: #475569;
+        transition: all 250ms cubic-bezier(0.4, 0, 0.2, 1);
+        box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
+    }}
+    .sb-toggle-btn--expanded {{
+        left: calc(326px - 56px);
+        top: 1rem;
+    }}
+    .sb-toggle-btn--collapsed {{
+        left: 16px;
+        top: 16px;
+    }}
+    .sb-toggle-btn:hover {{
+        background: #FFFFFF;
+        border-color: rgba(226, 232, 240, 0.7);
+        color: #0F766E;
+        box-shadow: 0 4px 12px rgba(15, 23, 42, 0.12);
+        transform: translateY(-1px);
+    }}
+    .sb-toggle-btn:active {{
+        transform: scale(0.94);
+        box-shadow: 0 1px 4px rgba(15, 23, 42, 0.06);
+    }}
+    [data-theme="dark"] .sb-toggle-btn,
+    .dark-theme .sb-toggle-btn {{
+        background: rgba(30, 41, 59, 0.8) !important;
+        border-color: rgba(51, 65, 85, 0.4) !important;
+        color: #94A3B8 !important;
+    }}
+    [data-theme="dark"] .sb-toggle-btn:hover,
+    .dark-theme .sb-toggle-btn:hover {{
+        background: #1E293B !important;
+        border-color: rgba(51, 65, 85, 0.6) !important;
+        color: #F8FAFC !important;
     }}
 
     /* Reset nested container padding/borders to prevent box-inside-box */
@@ -1712,6 +1813,8 @@ def inject_global_css(palette: str = "dark") -> None:
         margin-top: 4px;
     }}
 
+    {get_schema_inspection_css()}
+
     /* Data Quality Health Dial */
     .health-score-container {{
         display: flex;
@@ -2741,6 +2844,7 @@ def render_sidebar_status_card(
     host: str = "",
     username: str = "",
     server_ver: str = "",
+    connecting: bool = False,
 ) -> None:
     """Renders HTML for the pinned sidebar connection status card."""
     render_sidebar_status_card_redesign(
@@ -2748,6 +2852,7 @@ def render_sidebar_status_card(
         host=host,
         username=username,
         server_ver=server_ver,
+        connecting=connecting,
     )
 
 
@@ -2766,6 +2871,7 @@ def render_app_header(
     database: Optional[str] = None,
     table: Optional[str] = None,
     module: Optional[str] = None,
+    connecting: bool = False,
 ) -> None:
     """Renders HTML for the top navigation bar matching the enterprise pill banner."""
     _render_app_header_impl(
@@ -2777,6 +2883,7 @@ def render_app_header(
         database=database,
         table=table,
         module=module,
+        connecting=connecting,
     )
 
 
@@ -2795,7 +2902,50 @@ from ui.cleaning_tabs import (
 if "ui_theme" not in st.session_state:
     st.session_state.ui_theme = "light"
 
+# Sidebar collapse/expand state (persisted via query params for refresh survival)
+if "sidebar_collapsed" not in st.session_state:
+    _sb_param = st.query_params.get("sb", "false")
+    st.session_state.sidebar_collapsed = _sb_param == "true" if isinstance(_sb_param, str) else False
+
 inject_theme()
+inject_loading_system(theme=st.session_state.get("ui_theme", "light"))
+
+# ═════════════════════════════════════════════════════════════════════
+# Client-Side React DOM Error Suppressor
+# ═════════════════════════════════════════════════════════════════════
+# Suppresses the "Failed to execute 'removeChild' on 'Node' NotFoundError"
+# that occurs during Streamlit's React reconciliation when dynamic widgets
+# are rapidly added/removed via safe_rerun().
+
+
+def _inject_rerun_error_suppressor() -> None:
+    """Injects a tiny JS snippet that swallows React DOM removeChild errors."""
+    st.components.v1.html(
+        """
+        <script>
+        (function() {
+            const origRemoveChild = Node.prototype.removeChild;
+            Node.prototype.removeChild = function(child) {
+                try {
+                    return origRemoveChild.call(this, child);
+                } catch (e) {
+                    if (e.name === 'NotFoundError' &&
+                        e.message.includes('not a child of this node')) {
+                        console.warn('[DataClean] Suppressed React DOM removeChild race condition.');
+                        return null;
+                    }
+                    throw e;
+                }
+            };
+        })();
+        </script>
+        """,
+        height=0,
+        width=0,
+    )
+
+
+_inject_rerun_error_suppressor()
 
 
 # ============================================================
@@ -2803,6 +2953,7 @@ inject_theme()
 # ============================================================
 
 DEFAULT_STATE = {
+    "is_connecting": False,
     "ui_theme": "light",
     "connected": False,
     "engine": None,
@@ -2830,7 +2981,7 @@ DEFAULT_STATE = {
     "numeric_conversion_report": None,
     "numeric_history": [],
     "active_view": "Source Table",
-    "workspace_sub_tab": "🏠 Cleaning Hub",
+    "workspace_sub_tab": "Cleaning Hub",
 }
 
 for key, value in DEFAULT_STATE.items():
@@ -2866,9 +3017,12 @@ def reset_workspace_state():
     st.session_state.working_table_name = None
     st.session_state.working_table_status = None
     st.session_state.working_table_details = None
+    st.session_state.working_table_db = None
+    st.session_state.working_source_table = None
     st.session_state.profile_result = None
     st.session_state.active_profile_target = "source"
     st.session_state.show_profile_dialog = False
+    st.session_state.show_teardown_dialog = False
     st.session_state.cleaning_report = None
     st.session_state.blank_cleaning_report = None
     st.session_state.casing_cleaning_report = None
@@ -2880,8 +3034,8 @@ def reset_workspace_state():
     st.session_state.numeric_manual_mode = False
     st.session_state.numeric_conversion_report = None
     st.session_state.numeric_history = []
-    st.session_state.workspace_sub_tab = "🏠 Cleaning Hub"
-    st.query_params["workspace_sub_tab"] = "🏠 Cleaning Hub"
+    st.session_state.workspace_sub_tab = "Cleaning Hub"
+    st.query_params["workspace_sub_tab"] = "Cleaning Hub"
     if "working_table_name" in st.query_params:
         del st.query_params["working_table_name"]
 
@@ -2913,8 +3067,8 @@ connection_token = st.session_state.get("connection_token") or st.query_params.g
 if isinstance(connection_token, list):
     connection_token = connection_token[0] if connection_token else None
 
-if "connection_token" in st.query_params:
-    del st.query_params["connection_token"]
+if connection_token and "connection_token" not in st.query_params:
+    st.query_params["connection_token"] = connection_token
 
 if (
     connection_token
@@ -2931,25 +3085,26 @@ if (
             "username": restored["username"],
         }
         st.session_state.connection_token = connection_token
-        st.rerun()
+        safe_rerun()
 
 # Restore UI state from query_params once per session after connection is restored
 # Normalize any session_state or query_params navigation values to canonical tab names
 _CANONICAL_NAV_MAP = {
-    "Table Explorer & Schema": "📋 Table Explorer & Schema",
-    "Cleaning Workspace": "🧹 Cleaning Workspace",
-    "Cleaning Hub": "🏠 Cleaning Hub",
-    "Whitespace Cleaning": "✂️ Whitespace Cleaning",
-    "Blank & NULL Values": "📝 Blank & NULL Values",
-    "Text Casing": "🔤 Text Casing",
-    "Duplicate Handling": "🔁 Duplicate Handling",
-    "Date Formatting": "📅 Date Formatting",
-    "Advanced Date Standardization": "🗓️ Advanced Date Standardization",
-    "Boolean Normalization": "☑️ Boolean Normalization",
-    "Special Character Cleaning": "🔣 Special Character Cleaning",
-    "Numeric Data Cleaning": "🔢 Numeric Data Cleaning",
-    "AI Assistant": "🤖 AI Assistant",
-    "AI Column Analysis and Cleaning": "🧠 AI Column Analysis and Cleaning",
+    "Table Explorer & Schema": "Table Explorer & Schema",
+    "Cleaning Workspace": "Cleaning Workspace",
+    "Cleaning Hub": "Cleaning Hub",
+    "Whitespace Cleaning": "Whitespace Cleaning",
+    "Blank & NULL Values": "Blank & NULL Values",
+    "Text Casing": "Text Casing",
+    "Duplicate Handling": "Duplicate Handling",
+    "Date Formatting": "Date Formatting",
+    "Advanced Date Standardization": "Advanced Date Standardization",
+    "Boolean Normalization": "Boolean Normalization",
+    "Special Character Cleaning": "Special Character Cleaning",
+    "Numeric Data Cleaning": "Numeric Data Cleaning",
+    "Source Synchronization": "Source Synchronization",
+    "AI Assistant": "AI Assistant",
+    "AI Column Analysis and Cleaning": "AI Column Analysis and Cleaning",
 }
 for _nav_key in ("active_view", "workspace_sub_tab", "_ws_sub_radio", "_main_nav_radio"):
     if _nav_key in st.session_state and isinstance(st.session_state[_nav_key], str):
@@ -3078,6 +3233,8 @@ def render_data_profile_dialog(engine, db_name: str, tbl_name: str):
     Allows toggling between Source Table and Workspace profiles, refreshing metrics,
     reviewing Health Index, column breakdowns, findings with CSV export, and missingness charts.
     """
+    st.markdown(f"<style>\n{get_data_quality_profile_css()}\n</style>", unsafe_allow_html=True)
+
     working_tbl = st.session_state.get("working_table_name")
     active_target = st.session_state.get("active_profile_target", "source")
 
@@ -3087,13 +3244,10 @@ def render_data_profile_dialog(engine, db_name: str, tbl_name: str):
         st.session_state.active_profile_target = "source"
 
     # ── Top Control Bar: Scope Toggle & Refresh Action ────────────────
-    scope_options = [
-        "Source Table (Read-Only Baseline)",
-        f"Workspace ({'Active Sandbox'if working_tbl else'No Sandbox'})",
-    ]
+    scope_options = ["Source Table", "Workspace"]
     scope_idx = 0 if active_target == "source" else 1
 
-    ctrl_col1, ctrl_col2 = st.columns([3.5, 1.5])
+    ctrl_col1, ctrl_col2 = st.columns([3.8, 1.2])
     with ctrl_col1:
         chosen_scope = st.radio(
             "Profile Target Scope",
@@ -3103,7 +3257,7 @@ def render_data_profile_dialog(engine, db_name: str, tbl_name: str):
             key="prof_dlg_scope_radio",
             label_visibility="collapsed",
         )
-        new_target = "source" if "Source" in chosen_scope else "workspace"
+        new_target = "source" if chosen_scope == "Source Table" else "workspace"
         if new_target != active_target:
             if new_target == "workspace" and not working_tbl:
                 st.warning(
@@ -3111,13 +3265,13 @@ def render_data_profile_dialog(engine, db_name: str, tbl_name: str):
                 )
             else:
                 st.session_state.active_profile_target = new_target
-                st.rerun()
+                safe_rerun()
 
     with ctrl_col2:
         if st.button(
-            "Refresh Profile",
+            "Refresh",
             type="secondary",
-            use_container_width=True,
+            use_container_width=False,
             key="dlg_refresh_prof_btn",
         ):
             target_to_refresh = tbl_name if active_target == "source" else working_tbl
@@ -3127,7 +3281,7 @@ def render_data_profile_dialog(engine, db_name: str, tbl_name: str):
                     if ok:
                         st.session_state.profile_result = res
                         st.success("Workspace profile refreshed!")
-                        st.rerun()
+                        safe_rerun()
                     else:
                         st.error(msg)
                 else:
@@ -3137,7 +3291,7 @@ def render_data_profile_dialog(engine, db_name: str, tbl_name: str):
                     if ok:
                         st.session_state.source_profile_result = res
                         st.success("Source profile refreshed!")
-                        st.rerun()
+                        safe_rerun()
                     else:
                         st.error(msg)
 
@@ -3148,42 +3302,12 @@ def render_data_profile_dialog(engine, db_name: str, tbl_name: str):
         target_tbl_name = tbl_name
         profile_data = st.session_state.get("source_profile_result")
         is_workspace = False
-        badge_html = (
-            '<span class="badge-pill badge-info">Source Read-Only Baseline</span>'
-        )
-        caption_text = (
-            "Original production table baseline. "
-            "Strictly read-only — no production data has been altered."
-        )
     else:
         target_tbl_name = working_tbl
         profile_data = st.session_state.get("profile_result")
         is_workspace = True
-        badge_html = '<span class="badge-pill badge-warning">Sandbox Workspace (Cleaning Staging)</span>'
-        caption_text = (
-            "Isolated sandbox table where all cleanings and deduplications are applied. "
-            "Your production table remains 100% protected."
-        )
 
-    hdr_col1, hdr_col2 = st.columns([3.5, 1.5])
-    with hdr_col1:
-        st.markdown(
-            f"""
-            <div>
-                <div class="dq-section-title" style="font-size: 1.15rem;">
-                    {'Workspace Data Profile'if is_workspace else'Source Table Data Profile'}: 
-                    <span class="mono" style="color: var(--dq-accent);">{db_name}.{target_tbl_name}</span>
-                </div>
-                <div class="dq-section-caption">{caption_text}</div>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
-    with hdr_col2:
-        st.markdown(
-            f"<div style='text-align: right; margin-top: 0.2rem;'>{badge_html}</div>",
-            unsafe_allow_html=True,
-        )
+    render_dqp_target_banner(db_name, target_tbl_name, is_workspace)
 
     # ── Empty Profile State (Not generated yet) ──────────────────────
     if not profile_data:
@@ -3207,7 +3331,7 @@ def render_data_profile_dialog(engine, db_name: str, tbl_name: str):
                     ok, msg, res = profile_workspace(engine, db_name, target_tbl_name)
                     if ok:
                         st.session_state.profile_result = res
-                        st.rerun()
+                        safe_rerun()
                     else:
                         st.error(msg)
                 else:
@@ -3216,12 +3340,12 @@ def render_data_profile_dialog(engine, db_name: str, tbl_name: str):
                     )
                     if ok:
                         st.session_state.source_profile_result = res
-                        st.rerun()
+                        safe_rerun()
                     else:
                         st.error(msg)
         return
 
-    # ── 1. Composite Health Index ────────────────────────────────────
+    # ── 1. Composite Health Index & 4 KPI Cards ──────────────────────
     score, score_label, score_color = calculate_health_score(profile_data)
 
     delta_callout = ""
@@ -3233,86 +3357,28 @@ def render_data_profile_dialog(engine, db_name: str, tbl_name: str):
         ws_dup = profile_data.get("duplicate_row_count", 0)
         dup_diff = src_dup - ws_dup
 
-        diff_badge = (
-            f'<span style="color: var(--dq-success); font-weight: 700;">+{score_diff} pts</span>'
-            if score_diff > 0
-            else f'<span style="color: var(--dq-text-muted);">{score_diff} pts</span>'
-        )
-        dup_badge = (
-            f'<span style="color: var(--dq-success); font-weight: 700;">-{dup_diff} duplicates cleaned</span>'
-            if dup_diff > 0
-            else "0 change"
-        )
+        diff_badge = f"+{score_diff} pts" if score_diff > 0 else f"{score_diff} pts"
+        dup_badge = f"-{dup_diff} duplicates cleaned" if dup_diff > 0 else "0 change"
         delta_callout = (
-            f'<div style="margin-top: 0.5rem; font-size: 0.85rem; color: var(--dq-text-muted);">'
-            f"<b>Comparison vs Source Baseline:</b> Source Health: <b>{src_score}/100</b> Workspace Health: <b>{score}/100</b> ({diff_badge}) &nbsp;|&nbsp; Duplicates: {dup_badge}"
-            f"</div>"
+            f"Comparison vs Source Baseline: Source Health: {src_score}/100, "
+            f"Workspace Health: {score}/100 ({diff_badge}) | Duplicates: {dup_badge}"
         )
 
-    score_badge_label = (
-        f"{'Workspace' if is_workspace else 'Source'} Score: {score}/100"
-    )
-    health_card_html = (
-        f'<div class="health-score-container" style="border-color: {score_color}40; margin-top: 0.75rem;">'
-        f'<div class="health-score-dial" style="border-color: {score_color};">'
-        f'<div class="health-score-number" style="color: {score_color};">{score}</div>'
-        f'<div class="health-score-pct">HEALTH INDEX</div>'
-        f"</div>"
-        f'<div class="health-score-details">'
-        f'<div style="display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.25rem;">'
-        f'<h4 style="color: {score_color}; margin: 0;">{score_label}</h4>'
-        f'<span class="badge-pill" style="background: {score_color}15; color: {score_color}; border: 1px solid {score_color}30;">'
-        f"{score_badge_label}"
-        f"</span>"
-        f"</div>"
-        f'<p style="margin: 0.25rem 0 0 0;">Data quality health evaluated across NULL density, blank strings, duplicate row vectors, and detected anomalies.</p>'
-        f"{delta_callout}"
-        f"</div>"
-        f"</div>"
-    )
-    render_html(health_card_html)
+    row_count = profile_data.get("row_count", 0)
+    col_count = profile_data.get("column_count", 0)
+    dup_cnt = profile_data.get("duplicate_row_count", 0)
+    findings_list = profile_data.get("findings", [])
+    findings_cnt = len(findings_list)
 
-    # ── 2. KPI Overview Cards ────────────────────────────────────────
-    render_html("<div style='margin-top: 0.75rem;'></div>")
-    with st.container(border=True):
-        pk1, pk2, pk3, pk4 = st.columns(4)
-        with pk1:
-            render_html(f"""
-                <div class="kpi-card">
-                    <div class="kpi-label">Audited Rows</div>
-                    <div class="kpi-value">{profile_data['row_count']:,}</div>
-                    <div class="kpi-subtext">Total table records</div>
-                </div>
-                """)
-        with pk2:
-            render_html(f"""
-                <div class="kpi-card">
-                    <div class="kpi-label">Columns</div>
-                    <div class="kpi-value">{profile_data['column_count']}</div>
-                    <div class="kpi-subtext">Schema dimensions</div>
-                </div>
-                """)
-        with pk3:
-            dup_cnt = profile_data.get("duplicate_row_count", 0)
-            dup_cls = "kpi-card-danger" if dup_cnt > 0 else "kpi-card-success"
-            render_html(f"""
-                <div class="kpi-card {dup_cls}">
-                    <div class="kpi-label">Duplicate Rows</div>
-                    <div class="kpi-value">{dup_cnt:,}</div>
-                    <div class="kpi-subtext">{'Redundant records found' if dup_cnt > 0 else 'Zero duplicates'}</div>
-                </div>
-                """)
-        with pk4:
-            findings_list = profile_data.get("findings", [])
-            f_cnt = len(findings_list)
-            find_cls = "kpi-card-warning" if f_cnt > 0 else "kpi-card-success"
-            render_html(f"""
-                <div class="kpi-card {find_cls}">
-                    <div class="kpi-label">Quality Findings</div>
-                    <div class="kpi-value">{f_cnt}</div>
-                    <div class="kpi-subtext">Anomalies detected</div>
-                </div>
-                """)
+    render_dqp_summary_row(
+        score=score,
+        score_label=score_label,
+        score_color=score_color,
+        row_count=row_count,
+        column_count=col_count,
+        duplicate_count=dup_cnt,
+        findings_count=findings_cnt,
+    )
 
     # ── 3. Detailed Tabs ─────────────────────────────────────────────
     st.markdown("<div style='margin-top: 1.25rem;'></div>", unsafe_allow_html=True)
@@ -3326,70 +3392,11 @@ def render_data_profile_dialog(engine, db_name: str, tbl_name: str):
 
     with p_tab1:
         col_prof_df = profile_data.get("column_profiles")
-        if isinstance(col_prof_df, pd.DataFrame) and not col_prof_df.empty:
-            st.dataframe(
-                col_prof_df,
-                use_container_width=True,
-                hide_index=True,
-                column_config={
-                    "Null %": st.column_config.ProgressColumn(
-                        "Null %",
-                        help="Percentage of NULL values in this column",
-                        format="%.1f%%",
-                        min_value=0,
-                        max_value=100,
-                    ),
-                    "Unique Values": st.column_config.NumberColumn(
-                        "Unique Values",
-                        help="Distinct values count",
-                        format="%d",
-                    ),
-                },
-            )
-        else:
-            st.info("No column profile data available.")
+        render_dqp_column_profiles_table(col_prof_df)
 
     with p_tab2:
         findings = profile_data.get("findings", [])
-        if findings:
-            f_col1, f_col2 = st.columns([3, 1.2])
-            with f_col1:
-                st.markdown(
-                    f"<div style='margin-bottom: 0.5rem; font-weight: 600;'>Identified <b>{len(findings)}</b> data cleanliness issue(s) on <code>{target_tbl_name}</code>:</div>",
-                    unsafe_allow_html=True,
-                )
-            with f_col2:
-                findings_df = pd.DataFrame(findings)
-                csv_findings = findings_df.to_csv(index=False).encode("utf-8")
-                st.download_button(
-                    "Export Audit CSV",
-                    data=csv_findings,
-                    file_name=f"{target_tbl_name}_quality_findings.csv",
-                    mime="text/csv",
-                    use_container_width=True,
-                    key=f"dlg_export_findings_{active_target}_btn",
-                )
-            st.dataframe(
-                pd.DataFrame(findings),
-                use_container_width=True,
-                hide_index=True,
-                column_config={
-                    "Severity": st.column_config.TextColumn(
-                        "Severity",
-                        help="Issue criticality ranking",
-                    ),
-                },
-            )
-        else:
-            render_html("""
-                <div style="text-align: center; padding: 2rem; background: var(--dq-bg-soft); border-radius: 12px; border: 1px solid var(--dq-border);">
-                    <div style="font-size: 2rem; margin-bottom: 0.5rem;"></div>
-                    <div style="font-weight: 700; font-size: 1.1rem; color: var(--dq-success);">Zero Quality Issues Detected</div>
-                    <div style="font-size: 0.86rem; color: var(--dq-slate-muted); max-width: 450px; margin: 0.25rem auto;">
-                        This dataset passed all automated quality gates including NULL density, empty strings, and row-level duplicates.
-                    </div>
-                </div>
-                """)
+        render_dqp_findings_view(findings, target_tbl_name, active_target)
 
     with p_tab3:
         col_prof_df = profile_data.get("column_profiles")
@@ -3422,7 +3429,7 @@ def render_data_profile_dialog(engine, db_name: str, tbl_name: str):
     pdf_btn_col1, pdf_btn_col2 = st.columns([1.6, 1])
     with pdf_btn_col1:
         st.download_button(
-            "Download Executive Quality Report (PDF)",
+            "Download Report (PDF)",
             data=pdf_bytes,
             file_name=f"{target_tbl_name}_data_quality_profile.pdf",
             mime="application/pdf",
@@ -3433,14 +3440,120 @@ def render_data_profile_dialog(engine, db_name: str, tbl_name: str):
         )
     with pdf_btn_col2:
         if st.button(
-            "Close Window", use_container_width=True, key="dlg_close_window_btn"
+            "Close", use_container_width=True, key="dlg_close_window_btn"
         ):
             st.session_state.show_profile_dialog = False
-            st.rerun()
+            safe_rerun()
 
 
 # Maintain backwards-compatible function alias
 render_data_profile_view = render_data_profile_dialog
+
+
+def _on_teardown_dialog_dismiss():
+    """Reset teardown confirmation dialog visibility flag."""
+    st.session_state.show_teardown_dialog = False
+
+
+@st.dialog("Teardown Cleaning Workspace?", on_dismiss=_on_teardown_dialog_dismiss)
+def render_teardown_confirmation_dialog(engine, db_name: str, working_tbl: str):
+    """
+    Modal confirmation dialog for tearing down an active cleaning workspace.
+    Guarantees production safety: only the temporary workspace table is dropped.
+    """
+    st.write(
+        "This will permanently remove the active cleaning workspace. "
+        "The original source table will remain unchanged."
+    )
+    col_c, col_t = st.columns([1, 1])
+    with col_c:
+        if st.button("Cancel", use_container_width=True, key="td_modal_cancel"):
+            st.session_state.show_teardown_dialog = False
+            safe_rerun()
+    with col_t:
+        is_tearing_down = st.session_state.get("_is_tearing_down_ws", False)
+        if st.button(
+            "Teardown Workspace",
+            type="primary",
+            use_container_width=True,
+            key="td_modal_confirm",
+            disabled=is_tearing_down,
+        ):
+            st.session_state._is_tearing_down_ws = True
+            try:
+                with st.spinner("Tearing down workspace table..."):
+                    del_ok, del_msg = delete_workspace(engine, db_name, working_tbl)
+                if del_ok:
+                    reset_workspace_state()
+                    st.session_state.show_teardown_dialog = False
+                    st.toast("Workspace successfully torn down.")
+                    safe_rerun()
+                else:
+                    st.error(del_msg)
+            finally:
+                st.session_state._is_tearing_down_ws = False
+
+
+def sync_workspace_state(engine, db_name: str, tbl_name: str):
+    """
+    Synchronizes in-memory workspace session state with the actual MySQL database backend.
+    Ensures that MySQL is the single source of truth:
+    1. Validates that any attached workspace table actually exists in MySQL and matches the current source table and database.
+    2. If no workspace is attached in session state, checks if an existing workspace table exists in MySQL for this source table
+       (e.g. from page refresh or prior session) and attaches to it.
+    3. If neither exists, ensures workspace session state is cleanly reset (STATE A).
+    """
+    if not engine or not db_name or not tbl_name or tbl_name == "-- Select Table --":
+        reset_workspace_state()
+        return
+
+    safe_prefix = _make_safe_table_name(tbl_name) + CLEANING_SUFFIX
+    current_ws = st.session_state.get("working_table_name")
+    current_db = st.session_state.get("working_table_db")
+
+    if current_ws:
+        # Verify current workspace belongs to this source table, this database, and exists in MySQL
+        if current_db and current_db != db_name:
+            reset_workspace_state()
+            current_ws = None
+        elif not current_ws.startswith(safe_prefix):
+            reset_workspace_state()
+            current_ws = None
+        else:
+            try:
+                ws_info = get_workspace_info(engine, db_name, current_ws)
+                if not ws_info:
+                    reset_workspace_state()
+                    current_ws = None
+                else:
+                    st.session_state.working_table_status = ws_info.get("status", "active")
+                    st.session_state.working_table_details = ws_info
+                    st.session_state.working_table_db = db_name
+                    st.session_state.working_source_table = tbl_name
+            except Exception:
+                reset_workspace_state()
+                current_ws = None
+
+    if not current_ws:
+        # Query MySQL for any existing workspaces created for this source table
+        try:
+            existing = list_workspaces_for_table(engine, db_name, tbl_name)
+            if existing:
+                latest_ws = existing[0]["working_table_name"]
+                ok, msg, details = attach_workspace(engine, db_name, latest_ws)
+                if ok and details:
+                    st.session_state.working_table_name = details["working_table_name"]
+                    st.session_state.working_table_status = details["status"]
+                    st.session_state.working_table_details = details
+                    st.session_state.working_table_db = db_name
+                    st.session_state.working_source_table = tbl_name
+                    st.query_params["working_table_name"] = details["working_table_name"]
+                else:
+                    reset_workspace_state()
+            else:
+                reset_workspace_state()
+        except Exception:
+            reset_workspace_state()
 
 
 # ============================================================
@@ -3469,6 +3582,7 @@ render_app_header(
     database=db_crumb,
     table=tbl_crumb,
     module=mod_crumb,
+    connecting=st.session_state.get("is_connecting", False),
 )
 
 
@@ -3488,9 +3602,9 @@ with st.sidebar:
     st.markdown(get_sidebar_css(), unsafe_allow_html=True)
     render_sidebar_brand()
 
-    if st.session_state.get("workspace_sub_tab") == "🤖 AI Assistant":
+    if st.session_state.get("workspace_sub_tab") == "AI Assistant":
         render_ai_config_sidebar(
-            on_back_to_hub=lambda: nav_to_view("🧹 Cleaning Workspace", "🏠 Cleaning Hub")
+            on_back_to_hub=lambda: nav_to_view("Cleaning Workspace", "Cleaning Hub")
         )
     elif st.session_state.connected:
         # ── Compact connected controls ──────────────────────────
@@ -3507,25 +3621,27 @@ with st.sidebar:
             except Exception:
                 pass
 
+        render_sidebar_status_card(
+            connected=True,
+            host=f"{_c_host}:{_c_port}" if _c_port else _c_host,
+            username=_c_user,
+            server_ver=_server_ver,
+        )
+
         with st.expander("Switch Connection", expanded=False):
-            col_sh, col_sp = st.columns(
-                [2.8, 1.2], gap="small", vertical_alignment="top"
+            host = st.text_input(
+                "Host / IP Address",
+                value=st.session_state.conn_config.get("host", "localhost"),
+                placeholder="localhost",
+                key="sb_host_input",
             )
-            with col_sh:
-                host = st.text_input(
-                    "Host / IP Address",
-                    value=st.session_state.conn_config.get("host", "localhost"),
-                    placeholder="localhost",
-                    key="sb_host_input",
-                )
-            with col_sp:
-                port = st.number_input(
-                    "Port",
-                    value=st.session_state.conn_config.get("port", 3306),
-                    step=1,
-                    help="Default MySQL port is 3306",
-                    key="sb_port_input",
-                )
+            port = st.number_input(
+                "Port",
+                value=st.session_state.conn_config.get("port", 3306),
+                step=1,
+                help="Default MySQL port is 3306",
+                key="sb_port_input",
+            )
             username = st.text_input(
                 "Username",
                 value=st.session_state.conn_config.get("username", "root"),
@@ -3563,104 +3679,105 @@ with st.sidebar:
                     key="sb_connect_btn",
                 )
 
-        # ── Data Profiling Section ──────────────────────────────
-        render_html("""
-        <div class="sidebar-section-header">Data profiling</div>
-        """)
-
-        has_selected_table = bool(
+        # ── Data Profiling Section (Visible only when a valid database is selected) ──
+        has_valid_db = bool(
             st.session_state.get("selected_db")
             and st.session_state.selected_db != "-- Select Database --"
-            and st.session_state.get("selected_table")
-            and st.session_state.selected_table != "-- Select Table --"
         )
-        active_ws_table = st.session_state.get("working_table_name")
 
-        if not has_selected_table:
-            st.caption(
-                "Select a database and source table on the main page to enable profiling."
-            )
-            st.button(
-                "Data Profile for Source Table",
-                use_container_width=True,
-                disabled=True,
-                key="sb_prof_src_btn_disabled",
-            )
-            st.button(
-                "Data Profile for Workspace",
-                use_container_width=True,
-                disabled=True,
-                key="sb_prof_ws_btn_disabled",
-            )
-        else:
-            db_for_prof = st.session_state.selected_db
-            src_tbl_for_prof = st.session_state.selected_table
+        if has_valid_db:
+            render_html("""
+            <div class="sidebar-section-header">Data profiling</div>
+            """)
 
-            # 1. Data Profile for Source Table
-            is_src_active = (
-                st.session_state.get("show_profile_dialog")
-                and st.session_state.get("active_profile_target") == "source"
+            has_selected_table = bool(
+                st.session_state.get("selected_table")
+                and st.session_state.selected_table != "-- Select Table --"
             )
-            if st.button(
-                "Data Profile for Source Table",
-                use_container_width=True,
-                type="primary" if is_src_active else "secondary",
-                key="sb_prof_src_btn",
-                help=f"Open floating Data Quality Profile window for source table `{db_for_prof}`.`{src_tbl_for_prof}`.",
-            ):
-                with st.spinner(
-                    f"Auditing source table `{db_for_prof}`.`{src_tbl_for_prof}` (read-only)..."
-                ):
-                    sp_ok, sp_msg, sp_profile = profile_source_table(
-                        st.session_state.engine, db_for_prof, src_tbl_for_prof
-                    )
-                if sp_ok:
-                    st.session_state.source_profile_result = sp_profile
-                    st.session_state.active_profile_target = "source"
-                    st.session_state.show_profile_dialog = True
-                    st.rerun()
-                else:
-                    st.session_state.source_profile_result = None
-                    st.sidebar.error(f"{sp_msg}")
+            active_ws_table = st.session_state.get("working_table_name")
 
-            # 2. Data Profile for Workspace Table
-            if not active_ws_table:
+            if not has_selected_table:
+                st.caption(
+                    "Select a source table on the main page to enable profiling."
+                )
+                st.button(
+                    "Data Profile for Source Table",
+                    use_container_width=True,
+                    disabled=True,
+                    key="sb_prof_src_btn_disabled",
+                )
                 st.button(
                     "Data Profile for Workspace",
                     use_container_width=True,
                     disabled=True,
-                    key="sb_prof_ws_btn_disabled_no_ws",
-                    help="No active sandbox workspace. Create one in the Source Table view to profile sandbox data.",
-                )
-                st.caption(
-                    "No active sandbox workspace. Create a workspace in Source Table to profile sandbox data."
+                    key="sb_prof_ws_btn_disabled",
                 )
             else:
-                is_ws_active = (
+                db_for_prof = st.session_state.selected_db
+                src_tbl_for_prof = st.session_state.selected_table
+
+                # 1. Data Profile for Source Table
+                is_src_active = (
                     st.session_state.get("show_profile_dialog")
-                    and st.session_state.get("active_profile_target") == "workspace"
+                    and st.session_state.get("active_profile_target") == "source"
                 )
                 if st.button(
-                    "Data Profile for Workspace",
+                    "Data Profile for Source Table",
                     use_container_width=True,
-                    type="primary" if is_ws_active else "secondary",
-                    key="sb_prof_ws_btn",
-                    help=f"Open floating Data Quality Profile window for sandbox workspace `{db_for_prof}`.`{active_ws_table}`.",
+                    type="primary" if is_src_active else "secondary",
+                    key="sb_prof_src_btn",
+                    help=f"Open floating Data Quality Profile window for source table `{db_for_prof}`.`{src_tbl_for_prof}`.",
                 ):
                     with st.spinner(
-                        f"Auditing workspace sandbox `{db_for_prof}`.`{active_ws_table}`..."
+                        f"Auditing source table `{db_for_prof}`.`{src_tbl_for_prof}` (read-only)..."
                     ):
-                        p_ok, p_msg, p_profile = profile_workspace(
-                            st.session_state.engine, db_for_prof, active_ws_table
+                        sp_ok, sp_msg, sp_profile = profile_source_table(
+                            st.session_state.engine, db_for_prof, src_tbl_for_prof
                         )
-                    if p_ok:
-                        st.session_state.profile_result = p_profile
-                        st.session_state.active_profile_target = "workspace"
+                    if sp_ok:
+                        st.session_state.source_profile_result = sp_profile
+                        st.session_state.active_profile_target = "source"
                         st.session_state.show_profile_dialog = True
-                        st.rerun()
+                        safe_rerun()
                     else:
-                        st.session_state.profile_result = None
-                        st.sidebar.error(f"{p_msg}")
+                        st.session_state.source_profile_result = None
+                        st.sidebar.error(f"{sp_msg}")
+
+                # 2. Data Profile for Workspace Table
+                if not active_ws_table:
+                    st.button(
+                        "Data Profile for Workspace",
+                        use_container_width=True,
+                        disabled=True,
+                        key="sb_prof_ws_btn_disabled_no_ws",
+                        help="No active sandbox workspace. Create one in the Source Table view to profile sandbox data.",
+                    )
+                else:
+                    is_ws_active = (
+                        st.session_state.get("show_profile_dialog")
+                        and st.session_state.get("active_profile_target") == "workspace"
+                    )
+                    if st.button(
+                        "Data Profile for Workspace",
+                        use_container_width=True,
+                        type="primary" if is_ws_active else "secondary",
+                        key="sb_prof_ws_btn",
+                        help=f"Open floating Data Quality Profile window for sandbox workspace `{db_for_prof}`.`{active_ws_table}`.",
+                    ):
+                        with st.spinner(
+                            f"Auditing workspace sandbox `{db_for_prof}`.`{active_ws_table}`..."
+                        ):
+                            p_ok, p_msg, p_profile = profile_workspace(
+                                st.session_state.engine, db_for_prof, active_ws_table
+                            )
+                        if p_ok:
+                            st.session_state.profile_result = p_profile
+                            st.session_state.active_profile_target = "workspace"
+                            st.session_state.show_profile_dialog = True
+                            safe_rerun()
+                        else:
+                            st.session_state.profile_result = None
+                            st.sidebar.error(f"{p_msg}")
 
         # ── Destructive Disconnect Button (Bottom of Sidebar) ───
         render_html('<div class="sb-disconnect-divider"></div>')
@@ -3671,10 +3788,11 @@ with st.sidebar:
         ):
             remove_connection_session()
             st.session_state.active_view = "Source Table"
-            st.rerun()
+            safe_rerun()
+
+        render_sidebar_bottom_waves()
     else:
         # ── Full connection form (disconnected) ──────────────────
-        render_sidebar_promo_card()
         render_sidebar_section_heading()
 
         host = st.text_input(
@@ -3721,11 +3839,10 @@ with st.sidebar:
 
         st.markdown('<div style="height: 6px;"></div>', unsafe_allow_html=True)
 
-        # Action Buttons: equal two columns (40px standard height)
         col_test, col_connect = st.columns(2, gap="small")
         with col_test:
             test_btn = st.button(
-                "Test Connection",
+                "Test",
                 use_container_width=True,
                 key="sb_test_main_btn",
             )
@@ -3737,6 +3854,10 @@ with st.sidebar:
                 key="sb_connect_main_btn",
             )
 
+        render_sidebar_status_card(
+            connected=False,
+            connecting=st.session_state.get("is_connecting", False),
+        )
         render_sidebar_bottom_waves()
 
     # --------------------------------------------------------
@@ -3751,10 +3872,12 @@ with st.sidebar:
                 key="alert_missing_creds"
             )
         else:
+            st.session_state.is_connecting = True
             with st.spinner("Testing connection..."):
                 success, msg = MySQLConnectionManager.test_connection(
                     host, int(port), username, password
                 )
+            st.session_state.is_connecting = False
             if success:
                 st.toast("Connection successful!")
                 st.success(msg)
@@ -3782,10 +3905,12 @@ with st.sidebar:
                 key="alert_missing_creds_connect"
             )
         else:
+            st.session_state.is_connecting = True
             with st.spinner("Connecting to MySQL instance..."):
                 success, msg = MySQLConnectionManager.test_connection(
                     host, int(port), username, password
                 )
+            st.session_state.is_connecting = False
 
             if success:
                 try:
@@ -3800,15 +3925,14 @@ with st.sidebar:
                         "port": int(port),
                         "username": username,
                     }
-                    if "connection_token" in st.query_params:
-                        del st.query_params["connection_token"]
+                    st.query_params["connection_token"] = token
                     st.session_state.selected_db = None
                     st.session_state.selected_table = None
                     reset_workspace_state()
                     st.session_state.active_view = "Source Table"
                     st.toast("Connected to MySQL instance!")
                     st.success("Successfully connected!")
-                    st.rerun()
+                    safe_rerun()
                 except Exception as e:
                     st.session_state.connected = False
                     if is_credential_error(str(e)):
@@ -3851,7 +3975,7 @@ if st.session_state.get("connected"):
         if idle_seconds >= CONNECTION_IDLE_TIMEOUT_SECONDS:
             remove_connection_session()
             st.session_state.active_view = "Source Table"
-            st.rerun()
+            safe_rerun()
 
     connection_watchdog()
 
@@ -3894,7 +4018,7 @@ else:
             reset_workspace_state()
             st.session_state.active_view = "Source Table"
             st.query_params["active_view"] = "Source Table"
-            st.rerun()
+            safe_rerun()
         elif _bc_action == "db":
             st.session_state.selected_table = None
             if "selected_table" in st.query_params:
@@ -3906,11 +4030,11 @@ else:
             reset_workspace_state()
             st.session_state.active_view = "Source Table"
             st.query_params["active_view"] = "Source Table"
-            st.rerun()
+            safe_rerun()
         elif _bc_action == "table":
             st.session_state.active_view = "Source Table"
             st.query_params["active_view"] = "Source Table"
-            st.rerun()
+            safe_rerun()
 
 
     # ---------------------------------------------------------
@@ -3936,11 +4060,11 @@ else:
         # Step 2: Source Selection Cards
         # =====================================================
         st.markdown(
-            '<div class="dq-section-title"> Source Database & Table Selection</div>',
+            '<div class="dq-section-title">Source Database & Table Selection</div>',
             unsafe_allow_html=True,
         )
 
-        with st.container(border=True):
+        with st.container(key="source_selection_block"):
             sel_col1, sel_col2 = st.columns(2)
 
             with sel_col1:
@@ -3967,7 +4091,26 @@ else:
                     st.session_state.source_profile_result = None
                     reset_workspace_state()
                     st.session_state.active_view = "Source Table"
-                    st.rerun()
+                    safe_rerun()
+                elif (
+                    selected_db == "-- Select Database --"
+                    and st.session_state.selected_db is not None
+                ):
+                    st.session_state.selected_db = None
+                    st.session_state.selected_table = None
+                    st.session_state.source_profile_result = None
+                    reset_workspace_state()
+                    if "selected_db" in st.query_params:
+                        try:
+                            del st.query_params["selected_db"]
+                        except Exception:
+                            pass
+                    if "selected_table" in st.query_params:
+                        try:
+                            del st.query_params["selected_table"]
+                        except Exception:
+                            pass
+                    safe_rerun()
 
             tables = []
             if (
@@ -3975,20 +4118,30 @@ else:
                 and st.session_state.selected_db != "-- Select Database --"
             ):
                 try:
-                    all_tables = MySQLMetadataInspector.get_tables(
+                    tables = MySQLMetadataInspector.get_user_tables(
                         engine,
                         st.session_state.selected_db,
                     )
-                    # Filter internal cleaning workspaces from source list
-                    tables = [t for t in all_tables if "__cleaning_" not in t]
                 except Exception as e:
                     st.error(f"Error fetching tables: {str(e)}")
 
             # Persist selected_db and selected_table to query_params for refresh survival
             if st.session_state.get("selected_db"):
                 st.query_params["selected_db"] = st.session_state.selected_db
+            elif "selected_db" in st.query_params:
+                try:
+                    del st.query_params["selected_db"]
+                except Exception:
+                    pass
+
             if st.session_state.get("selected_table"):
                 st.query_params["selected_table"] = st.session_state.selected_table
+            elif "selected_table" in st.query_params:
+                try:
+                    del st.query_params["selected_table"]
+                except Exception:
+                    pass
+
             if st.session_state.get("working_table_name"):
                 st.query_params["working_table_name"] = (
                     st.session_state.working_table_name
@@ -4023,7 +4176,20 @@ else:
                     st.session_state.source_profile_result = None
                     reset_workspace_state()
                     st.session_state.active_view = "Source Table"
-                    st.rerun()
+                    safe_rerun()
+                elif (
+                    selected_table == "-- Select Table --"
+                    and st.session_state.selected_table is not None
+                ):
+                    st.session_state.selected_table = None
+                    st.session_state.source_profile_result = None
+                    reset_workspace_state()
+                    if "selected_table" in st.query_params:
+                        try:
+                            del st.query_params["selected_table"]
+                        except Exception:
+                            pass
+                    safe_rerun()
 
         # =====================================================
         # View Controller (When Table is Selected)
@@ -4036,369 +4202,127 @@ else:
             db_name = st.session_state.selected_db
             tbl_name = st.session_state.selected_table
 
-            # Auto-reconnect to existing workspace if exactly one exists in MySQL
-            if not st.session_state.working_table_name:
-                existing_tbl_workspaces = list_workspaces_for_table(
-                    engine, db_name, tbl_name
-                )
-                if len(existing_tbl_workspaces) == 1:
-                    single_ws = existing_tbl_workspaces[0]["working_table_name"]
-                    ok, msg, details = attach_workspace(engine, db_name, single_ws)
-                    if ok:
-                        st.session_state.working_table_name = details[
-                            "working_table_name"
-                        ]
-                        st.session_state.working_table_status = details["status"]
-                        st.session_state.working_table_details = details
-                        st.query_params["working_table_name"] = details[
-                            "working_table_name"
-                        ]
+            # Synchronize workspace state with MySQL backend (single source of truth)
+            sync_workspace_state(engine, db_name, tbl_name)
 
 
 
-            # ── Outer navigation: Redesigned Enterprise Main Navigation ──────
-            active_view = render_main_navigation()
-
+            # ── 4. Source Table Information Strip (Positioned immediately below dropdowns) ──
             st.markdown(
-                "<div style='margin-bottom:0.5rem;'></div>", unsafe_allow_html=True
+                f"""
+                <div class="source-table-info-strip">
+                    <div class="source-info-left">
+                        <span class="source-label">Source Table</span>
+                        <span class="source-dot">&middot;</span>
+                        <span class="source-name">{html.escape(db_name)}.{html.escape(tbl_name)}</span>
+                    </div>
+                    <span class="readonly-badge">
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 4px;"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
+                        READ-ONLY
+                    </span>
+                </div>
+                """,
+                unsafe_allow_html=True,
             )
+
+            # ── 5. View Mode Selection (Positioned immediately after Source Table Information) ──
+            active_view = render_main_navigation()
 
             # =================================================
             # VIEW: Source Table
             # =================================================
             if active_view == "Source Table":
 
+                # ── 6. Cleaning Workspace Section ─────────────
                 st.markdown(
-                    f"""
-                    <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; margin-bottom: 0.75rem;">
-                        <div>
-                            <div class="dq-section-title"> Source Table: <span class="mono"style="color: var(--dq-accent);">{db_name}.{tbl_name}</span></div>
-                            <div class="dq-section-caption">Original production table. Operating in strict read-only mode to prevent data corruption.</div>
-                        </div>
-                        <div>
-                            <span class="badge-pill badge-info">Source Read-Only</span>
-                        </div>
-                    </div>
-                    """,
+                    '<div class="dq-section-title" style="margin-top: 1rem; margin-bottom: 8px;">Cleaning Workspace</div>',
                     unsafe_allow_html=True,
                 )
 
-                # =============================================
-                # Cleaning Workspace Section
-                # =============================================
-                st.markdown(
-                    '<div class="dq-section-title" style="margin-top: 1.75rem;">'
-                    "Cleaning Workspace</div>",
-                    unsafe_allow_html=True,
-                )
-
-                with st.container(border=True):
-                    if st.session_state.working_table_name:
-                        working_tbl = st.session_state.working_table_name
-                        _ws_details = st.session_state.get("working_table_details") or {}
-                        _ws_row_count = _ws_details.get("row_count")
-                        render_sandbox_banner(
-                            working_table=working_tbl,
-                            source_table=f"{db_name}.{tbl_name}",
-                            row_count=_ws_row_count,
-                        )
-                        st.markdown("<div style='margin-bottom: 0.75rem;'></div>", unsafe_allow_html=True)
-                        btn_c1, btn_c2 = st.columns([1.5, 1.5])
-                        with btn_c1:
-                            if st.button(
-                                "Open Cleaning Workspace",
-                                type="secondary",
-                                use_container_width=True,
-                                key="open_ws_btn_from_source",
-                            ):
-                                nav_to_view("🧹 Cleaning Workspace", "🏠 Cleaning Hub")
-                                st.rerun()
-                        with btn_c2:
+                if st.session_state.working_table_name:
+                    working_tbl = st.session_state.working_table_name
+                    with st.container(key="source_ws_active_card"):
+                        ws_col_info, ws_col_btn = st.columns([3.8, 1.2])
+                        with ws_col_info:
+                            st.markdown(
+                                f"""
+                                <div class="ws-active-inner">
+                                    <div class="ws-status-box">
+                                        <span class="ws-status-dot"></span>
+                                        <span class="ws-status-text">Workspace Active</span>
+                                    </div>
+                                    <div class="ws-id-pill">
+                                        <span>{html.escape(working_tbl)}</span>
+                                        <button class="ws-copy-btn" onclick="navigator.clipboard.writeText('{html.escape(working_tbl)}'); this.classList.add('copied'); setTimeout(() => this.classList.remove('copied'), 2000);" title="Copy table name">
+                                            <svg class="ws-copy-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+                                            <span class="ws-copied-badge">Copied!</span>
+                                        </button>
+                                    </div>
+                                </div>
+                                """,
+                                unsafe_allow_html=True,
+                            )
+                        with ws_col_btn:
                             if st.button(
                                 "Teardown Workspace",
                                 type="primary",
                                 use_container_width=True,
                                 key="teardown_ws_btn_from_source",
                             ):
-                                with st.spinner("Dropping workspace table..."):
-                                    del_ok, del_msg = delete_workspace(
-                                        engine, db_name, working_tbl
-                                    )
-                                if del_ok:
-                                    reset_workspace_state()
-                                    st.success(del_msg)
-                                    st.rerun()
-                                else:
-                                    st.error(del_msg)
-                    else:
-                        # Discover if any existing workspaces exist for this source table in MySQL
-                        existing_tbl_workspaces = list_workspaces_for_table(
-                            engine, db_name, tbl_name
-                        )
-
-                        if existing_tbl_workspaces:
-                            num_existing = len(existing_tbl_workspaces)
-                            st.warning(
-                                f"**Existing Workspace Detected in Database ({num_existing})**\n\n"
-                                f"An isolated cleaning workspace for `{tbl_name}` was previously created and remains saved in MySQL. "
-                                "You can resume it directly or teardown the table."
-                            )
-
-                            if num_existing == 1:
-                                target_ws = existing_tbl_workspaces[0]
-                                ws_target_name = target_ws["working_table_name"]
-                                ws_target_rows = target_ws["row_count"]
-
-                                st.markdown(
-                                    f"""
-                                    <div style="background: var(--dq-bg-soft); border: 1px solid var(--dq-border); border-radius: 8px; padding: 0.75rem 1rem; margin-bottom: 0.75rem;">
-                                        <div style="font-size: 0.85rem; color: var(--dq-slate);">
-                                            <b>Table:</b> <code class="mono" style="color: var(--dq-accent);">{ws_target_name}</code> &nbsp;|&nbsp; 
-                                            <b>Rows:</b> {ws_target_rows:,}
-                                        </div>
+                                st.session_state.show_teardown_dialog = True
+                                safe_rerun()
+                else:
+                    with st.container(key="source_ws_inactive_card"):
+                        ws_col_info, ws_col_btn = st.columns([3.8, 1.2])
+                        with ws_col_info:
+                            st.markdown(
+                                """
+                                <div class="ws-active-inner">
+                                    <div class="ws-status-box">
+                                        <span class="ws-status-dot-inactive"></span>
+                                        <span class="ws-status-text-inactive">No Active Workspace</span>
                                     </div>
-                                    """,
-                                    unsafe_allow_html=True,
-                                )
-
-                                col_act1, col_act2, col_act3 = st.columns(
-                                    [1.8, 1.4, 1.8]
-                                )
-                                with col_act1:
-                                    if st.button(
-                                        "Resume Existing Workspace",
-                                        type="secondary",
-                                        use_container_width=True,
-                                        key="resume_single_ws_btn",
-                                    ):
-                                        ok, msg, details = attach_workspace(
-                                            engine, db_name, ws_target_name
-                                        )
-                                        if ok:
-                                            st.session_state.working_table_name = (
-                                                details["working_table_name"]
-                                            )
-                                            st.session_state.working_table_status = (
-                                                details["status"]
-                                            )
-                                            st.session_state.working_table_details = (
-                                                details
-                                            )
-                                            st.session_state.profile_result = None
-                                            st.query_params["working_table_name"] = (
-                                                details["working_table_name"]
-                                            )
-                                            nav_to_view(
-                                                "🧹 Cleaning Workspace",
-                                                "🏠 Cleaning Hub",
-                                            )
-                                            st.success(msg)
-                                            st.rerun()
-                                        else:
-                                            st.error(msg)
-                                with col_act2:
-                                    if st.button(
-                                        "Teardown Workspace",
-                                        type="primary",
-                                        use_container_width=True,
-                                        key="del_single_ws_btn",
-                                    ):
-                                        with st.spinner(
-                                            "Dropping existing workspace..."
-                                        ):
-                                            del_ok, del_msg = delete_workspace(
-                                                engine, db_name, ws_target_name
-                                            )
-                                        if del_ok:
-                                            st.success(del_msg)
-                                            st.rerun()
-                                        else:
-                                            st.error(del_msg)
-                                with col_act3:
-                                    if st.button(
-                                        "Create Fresh Instead",
-                                        type="secondary",
-                                        use_container_width=True,
-                                        key="create_fresh_ws_btn",
-                                    ):
-                                        with st.spinner(
-                                            "Provisioning new workspace copy..."
-                                        ):
-                                            success, msg, details = create_workspace(
-                                                engine, db_name, tbl_name
-                                            )
-                                        if success:
-                                            st.session_state.working_table_name = (
-                                                details["working_table_name"]
-                                            )
-                                            st.session_state.working_table_status = (
-                                                details["status"]
-                                            )
-                                            st.session_state.working_table_details = (
-                                                details
-                                            )
-                                            st.session_state.profile_result = None
-                                            st.query_params["working_table_name"] = (
-                                                details["working_table_name"]
-                                            )
-                                            nav_to_view(
-                                                "🧹 Cleaning Workspace",
-                                                "🏠 Cleaning Hub",
-                                            )
-                                            st.success(msg)
-                                            st.rerun()
-                                        else:
-                                            st.error(msg)
-                            else:
-                                ws_options = [
-                                    w["working_table_name"]
-                                    for w in existing_tbl_workspaces
-                                ]
-                                chosen_ws = st.selectbox(
-                                    "Select Existing Workspace Table",
-                                    options=ws_options,
-                                    key="choose_existing_ws_sel",
-                                )
-                                col_m1, col_m2, col_m3 = st.columns([1.8, 1.4, 1.8])
-                                with col_m1:
-                                    if st.button(
-                                        "Resume Selected",
-                                        type="secondary",
-                                        use_container_width=True,
-                                        key="resume_multi_ws_btn",
-                                    ):
-                                        ok, msg, details = attach_workspace(
-                                            engine, db_name, chosen_ws
-                                        )
-                                        if ok:
-                                            st.session_state.working_table_name = (
-                                                details["working_table_name"]
-                                            )
-                                            st.session_state.working_table_status = (
-                                                details["status"]
-                                            )
-                                            st.session_state.working_table_details = (
-                                                details
-                                            )
-                                            st.query_params["working_table_name"] = (
-                                                details["working_table_name"]
-                                            )
-                                            st.session_state.profile_result = None
-                                            nav_to_view(
-                                                "🧹 Cleaning Workspace",
-                                                "🏠 Cleaning Hub",
-                                            )
-                                            st.success(msg)
-                                            st.rerun()
-                                        else:
-                                            st.error(msg)
-                                with col_m2:
-                                    if st.button(
-                                        "Teardown Selected",
-                                        type="primary",
-                                        use_container_width=True,
-                                        key="del_multi_ws_btn",
-                                    ):
-                                        del_ok, del_msg = delete_workspace(
-                                            engine, db_name, chosen_ws
-                                        )
-                                        if del_ok:
-                                            st.success(del_msg)
-                                            st.rerun()
-                                        else:
-                                            st.error(del_msg)
-                                with col_m3:
-                                    if st.button(
-                                        "Create Fresh Copy",
-                                        type="secondary",
-                                        use_container_width=True,
-                                        key="create_fresh_multi_ws_btn",
-                                    ):
-                                        with st.spinner(
-                                            "Provisioning new workspace copy..."
-                                        ):
-                                            success, msg, details = create_workspace(
-                                                engine, db_name, tbl_name
-                                            )
-                                        if success:
-                                            st.session_state.working_table_name = (
-                                                details["working_table_name"]
-                                            )
-                                            st.session_state.working_table_status = (
-                                                details["status"]
-                                            )
-                                            st.session_state.working_table_details = (
-                                                details
-                                            )
-                                            st.session_state.profile_result = None
-                                            st.query_params["working_table_name"] = (
-                                                details["working_table_name"]
-                                            )
-                                            nav_to_view(
-                                                "🧹 Cleaning Workspace",
-                                                "🏠 Cleaning Hub",
-                                            )
-                                            st.success(msg)
-                                            st.rerun()
-                                        else:
-                                            st.error(msg)
-                                if st.button(
-                                    f"Teardown All {num_existing} Workspaces for `{tbl_name}`",
-                                    key="del_all_tbl_ws_btn",
-                                    type="primary",
-                                    use_container_width=True,
-                                ):
-                                    del_ok, del_msg, del_cnt = delete_all_workspaces(
-                                        engine, db_name, source_table=tbl_name
-                                    )
-                                    st.success(del_msg)
-                                    st.rerun()
-                        else:
-                            st.info(
-                                "No cleaning workspace currently exists for this table in MySQL."
+                                    <div class="ws-desc-text">
+                                        Create a sandbox to begin cleaning.
+                                    </div>
+                                </div>
+                                """,
+                                unsafe_allow_html=True,
                             )
-                            st.caption(
-                                "Create an isolated sandbox copy to safely clean and transform data without modifying production tables."
-                            )
+                        with ws_col_btn:
+                            is_creating = st.session_state.get("_is_creating_ws", False)
                             if st.button(
                                 "Create Cleaning Workspace",
-                                type="secondary",
-                                use_container_width=False,
+                                type="primary",
+                                use_container_width=True,
                                 key="create_ws_btn_from_source",
+                                disabled=is_creating,
                             ):
-                                with st.spinner(
-                                    "Provisioning isolated workspace copy..."
-                                ):
-                                    success, msg, details = create_workspace(
-                                        engine, db_name, tbl_name
-                                    )
-                                if success:
-                                    st.session_state.working_table_name = details[
-                                        "working_table_name"
-                                    ]
-                                    st.session_state.working_table_status = details[
-                                        "status"
-                                    ]
-                                    st.session_state.working_table_details = details
-                                    st.query_params["working_table_name"] = details[
-                                        "working_table_name"
-                                    ]
-                                    st.session_state.profile_result = None
-                                    nav_to_view(
-                                        "🧹 Cleaning Workspace", "🏠 Cleaning Hub"
-                                    )
-                                    st.success(msg)
-                                    st.rerun()
-                                else:
-                                    st.error(msg)
+                                st.session_state._is_creating_ws = True
+                                try:
+                                    with st.spinner("Provisioning isolated workspace sandbox in MySQL..."):
+                                        success, msg, details = create_workspace(
+                                            engine, db_name, tbl_name
+                                        )
+                                    if success and details:
+                                        st.session_state.working_table_name = details["working_table_name"]
+                                        st.session_state.working_table_status = details["status"]
+                                        st.session_state.working_table_details = details
+                                        st.session_state.working_table_db = db_name
+                                        st.session_state.working_source_table = tbl_name
+                                        st.session_state.profile_result = None
+                                        st.query_params["working_table_name"] = details["working_table_name"]
+                                        st.toast("Cleaning workspace created successfully!")
+                                        safe_rerun()
+                                    else:
+                                        st.error(f"Failed to create cleaning workspace: {msg}")
+                                finally:
+                                    st.session_state._is_creating_ws = False
 
                 # ---------------------------------------------
                 # Source Schema & Data Preview Tabs
                 # ---------------------------------------------
-                st.markdown(
-                    '<div class="dq-section-title" style="margin-top: 1.25rem;"> Schema &amp; Data Inspection</div>',
-                    unsafe_allow_html=True,
-                )
+                render_schema_inspection_header()
 
                 with st.container(border=True):
                     tab_schema, tab_preview = st.tabs(
@@ -4410,357 +4334,71 @@ else:
                             schema_data = MySQLMetadataInspector.get_table_schema(
                                 engine, db_name, tbl_name
                             )
-                            schema_df = pd.DataFrame(schema_data)
-
-                            if not schema_df.empty:
-                                # Column classification metrics
-                                total_cols = len(schema_df)
-                                pk_cols = sum(
-                                    1
-                                    for row in schema_data
-                                    if "PRIMARY KEY" in str(row.get("Key", ""))
-                                )
-                                nullable_cols = sum(
-                                    1
-                                    for row in schema_data
-                                    if str(row.get("Nullable", "")).upper() == "YES"
-                                )
-
-                                m1, m2, m3 = st.columns(3)
-                                with m1:
-                                    st.markdown(
-                                        f"""
-                                        <div class="kpi-card">
-                                            <div class="kpi-label">Total Columns</div>
-                                            <div class="kpi-value">{total_cols}</div>
-                                            <div class="kpi-subtext">Discovered in schema</div>
-                                        </div>
-                                        """,
-                                        unsafe_allow_html=True,
-                                    )
-                                with m2:
-                                    st.markdown(
-                                        f"""
-                                        <div class="kpi-card">
-                                            <div class="kpi-label">Primary Key Columns</div>
-                                            <div class="kpi-value">{pk_cols}</div>
-                                            <div class="kpi-subtext">Unique identifiers</div>
-                                        </div>
-                                        """,
-                                        unsafe_allow_html=True,
-                                    )
-                                with m3:
-                                    st.markdown(
-                                        f"""
-                                        <div class="kpi-card">
-                                            <div class="kpi-label">Nullable Columns</div>
-                                            <div class="kpi-value">{nullable_cols}</div>
-                                            <div class="kpi-subtext">Can accept NULL values</div>
-                                        </div>
-                                        """,
-                                        unsafe_allow_html=True,
-                                    )
-
-                                st.markdown(
-                                    "<div style='margin-top: 1rem;'></div>",
-                                    unsafe_allow_html=True,
-                                )
-                                st.dataframe(
-                                    schema_df,
-                                    use_container_width=True,
-                                    hide_index=True,
-                                )
-                            else:
-                                st.info("No columns returned for this table.")
+                            render_schema_structure_tab(schema_data)
                         except Exception as e:
                             st.error(f"Could not load schema: {str(e)}")
 
                     with tab_preview:
                         try:
-                            ctrl_col1, ctrl_col2, ctrl_col3 = st.columns(
-                                [1.5, 2.5, 1.2]
-                            )
-                            with ctrl_col1:
-                                preview_limit = st.select_slider(
-                                    "Sample Size",
-                                    options=[5, 10, 25, 50, 100],
-                                    value=10,
-                                    help="Limit the number of preview rows loaded from the database.",
-                                )
-
-                            preview_df = MySQLMetadataInspector.get_table_preview(
-                                engine, db_name, tbl_name, limit=preview_limit
-                            )
-
-                            with ctrl_col2:
-                                st.markdown(
-                                    f"""
-                                    <div style="margin-top: 1.85rem;">
-                                        <span class="badge-pill badge-info">Displaying {len(preview_df)} sample rows</span>
-                                    </div>
-                                    """,
-                                    unsafe_allow_html=True,
-                                )
-
-                            with ctrl_col3:
-                                if not preview_df.empty:
-                                    csv_data = preview_df.to_csv(index=False).encode(
-                                        "utf-8"
-                                    )
-                                    st.download_button(
-                                        "Export CSV",
-                                        data=csv_data,
-                                        file_name=f"{tbl_name}_preview.csv",
-                                        mime="text/csv",
-                                        use_container_width=True,
-                                    )
-
-                            if preview_df.empty:
-                                st.info("This table is empty (0 rows found).")
-                            else:
-                                st.dataframe(
-                                    preview_df,
-                                    use_container_width=True,
-                                    hide_index=True,
-                                )
+                            render_live_data_preview_tab(engine, db_name, tbl_name)
                         except Exception as e:
                             st.error(f"Could not load data preview: {str(e)}")
 
             # =================================================
             # VIEW: Cleaning Workspace
             # =================================================
-            elif active_view == "🧹 Cleaning Workspace":
+            elif active_view == "Cleaning Workspace":
                 if not st.session_state.working_table_name:
-
-                    existing_tbl_workspaces = list_workspaces_for_table(
-                        engine, db_name, tbl_name
+                    st.markdown(
+                        '<div class="dq-section-title" style="margin-top: 1rem; margin-bottom: 8px;">Cleaning Workspace</div>',
+                        unsafe_allow_html=True,
                     )
-                    if existing_tbl_workspaces:
-                        num_existing = len(existing_tbl_workspaces)
-                        render_html(f"""
-                            <div class="safety-banner" style="border-color: var(--dq-warning-border); background: var(--dq-warning-bg); margin-bottom: 1rem;">
-                                
-                                <div class="safety-banner-content">
-                                    <h4 style="color: var(--dq-warning);">Existing Cleaning Workspace Detected in Database ({num_existing})</h4>
-                                    <p>An isolated workspace copy for <b><code>{db_name}.{tbl_name}</code></b> was previously created and remains saved in MySQL.</p>
-                                </div>
-                            </div>
-                            """)
-
-                        if num_existing == 1:
-                            target_ws = existing_tbl_workspaces[0]
-                            ws_target_name = target_ws["working_table_name"]
-                            ws_target_rows = target_ws["row_count"]
-
+                    with st.container(key="ws_view_inactive_container"):
+                        ws_col_info, ws_col_btn = st.columns([3.8, 1.2])
+                        with ws_col_info:
                             st.markdown(
-                                f"""
-                                <div style="background: var(--dq-bg-soft); border: 1px solid var(--dq-border); border-radius: 8px; padding: 0.85rem 1.2rem; margin-bottom: 0.75rem;">
-                                    <div style="font-size: 0.9rem; color: var(--dq-slate);">
-                                        <b>Workspace Table:</b> <code class="mono" style="color: var(--dq-accent); font-size: 0.95rem;">{ws_target_name}</code> &nbsp;|&nbsp; 
-                                        <b>Rows:</b> {ws_target_rows:,}
+                                """
+                                <div class="ws-active-inner">
+                                    <div class="ws-status-box">
+                                        <span class="ws-status-dot-inactive"></span>
+                                        <span class="ws-status-text-inactive">No Active Workspace</span>
                                     </div>
-                                    <div style="font-size: 0.82rem; color: var(--dq-slate-muted); margin-top: 0.3rem;">
-                                        All transformations and profiles from your prior session are preserved inside this table.
+                                    <div class="ws-desc-text">
+                                        Create a sandbox to begin cleaning.
                                     </div>
                                 </div>
                                 """,
                                 unsafe_allow_html=True,
                             )
-
-                            col_act1, col_act2, col_act3 = st.columns([1.8, 1.4, 1.8])
-                            with col_act1:
-                                if st.button(
-                                    "Resume Existing Workspace",
-                                    type="secondary",
-                                    use_container_width=True,
-                                    key="ws_view_resume_single_btn",
-                                ):
-                                    ok, msg, details = attach_workspace(
-                                        engine, db_name, ws_target_name
-                                    )
-                                    if ok:
-                                        st.session_state.working_table_name = details[
-                                            "working_table_name"
-                                        ]
-                                        st.session_state.working_table_status = details[
-                                            "status"
-                                        ]
-                                        st.session_state.working_table_details = details
-                                        st.session_state.profile_result = None
-                                        st.rerun()
-                                    else:
-                                        st.error(msg)
-                            with col_act2:
-                                if st.button(
-                                    "Teardown Workspace",
-                                    type="primary",
-                                    use_container_width=True,
-                                    key="ws_view_del_single_btn",
-                                ):
-                                    with st.spinner("Dropping workspace table..."):
-                                        del_ok, del_msg = delete_workspace(
-                                            engine, db_name, ws_target_name
-                                        )
-                                    if del_ok:
-                                        reset_workspace_state()
-                                        st.success(del_msg)
-                                        st.rerun()
-                                    else:
-                                        st.error(del_msg)
-                            with col_act3:
-                                if st.button(
-                                    "Create Fresh Instead",
-                                    type="secondary",
-                                    use_container_width=True,
-                                    key="ws_view_fresh_single_btn",
-                                ):
-                                    with st.spinner(
-                                        "Provisioning new workspace copy..."
-                                    ):
-                                        success, msg, details = create_workspace(
-                                            engine, db_name, tbl_name
-                                        )
-                                    if success:
-                                        st.session_state.working_table_name = details[
-                                            "working_table_name"
-                                        ]
-                                        st.session_state.working_table_status = details[
-                                            "status"
-                                        ]
-                                        st.session_state.working_table_details = details
-                                        st.session_state.profile_result = None
-                                        st.rerun()
-                                    else:
-                                        st.error(msg)
-                        else:
-                            ws_options = [
-                                w["working_table_name"] for w in existing_tbl_workspaces
-                            ]
-                            chosen_ws = st.selectbox(
-                                "Select Existing Workspace Table to Resume",
-                                options=ws_options,
-                                key="ws_view_multi_sel",
-                            )
-                            col_m1, col_m2, col_m3 = st.columns([1.8, 1.4, 1.8])
-                            with col_m1:
-                                if st.button(
-                                    "Resume Selected",
-                                    type="secondary",
-                                    use_container_width=True,
-                                    key="ws_view_resume_multi_btn",
-                                ):
-                                    ok, msg, details = attach_workspace(
-                                        engine, db_name, chosen_ws
-                                    )
-                                    if ok:
-                                        st.session_state.working_table_name = details[
-                                            "working_table_name"
-                                        ]
-                                        st.session_state.working_table_status = details[
-                                            "status"
-                                        ]
-                                        st.session_state.working_table_details = details
-                                        st.session_state.profile_result = None
-                                        st.rerun()
-                                    else:
-                                        st.error(msg)
-                            with col_m2:
-                                if st.button(
-                                    "Teardown Selected",
-                                    type="primary",
-                                    use_container_width=True,
-                                    key="ws_view_del_multi_btn",
-                                ):
-                                    del_ok, del_msg = delete_workspace(
-                                        engine, db_name, chosen_ws
-                                    )
-                                    if del_ok:
-                                        st.success(del_msg)
-                                        st.rerun()
-                                    else:
-                                        st.error(del_msg)
-                            with col_m3:
-                                if st.button(
-                                    "Create Fresh Copy",
-                                    type="secondary",
-                                    use_container_width=True,
-                                    key="ws_view_fresh_multi_btn",
-                                ):
-                                    with st.spinner(
-                                        "Provisioning new workspace copy..."
-                                    ):
-                                        success, msg, details = create_workspace(
-                                            engine, db_name, tbl_name
-                                        )
-                                    if success:
-                                        st.session_state.working_table_name = details[
-                                            "working_table_name"
-                                        ]
-                                        st.session_state.working_table_status = details[
-                                            "status"
-                                        ]
-                                        st.session_state.working_table_details = details
-                                        st.session_state.profile_result = None
-                                        st.rerun()
-                                    else:
-                                        st.error(msg)
-                            if st.button(
-                                f"Teardown All {num_existing} Workspaces for `{tbl_name}`",
-                                key="ws_view_del_all_btn",
-                                type="primary",
-                                use_container_width=True,
-                            ):
-                                del_ok, del_msg, del_cnt = delete_all_workspaces(
-                                    engine, db_name, source_table=tbl_name
-                                )
-                                st.success(del_msg)
-                                st.rerun()
-                    else:
-                        render_html(f"""
-                            <div class="safety-banner" style="margin-bottom: 1rem;">
-                                <div class="safety-banner-icon"></div>
-                                <div class="safety-banner-content">
-                                    <h4>No Cleaning Workspace Exists Yet for <code>{db_name}.{tbl_name}</code></h4>
-                                    <p>Provision an isolated sandbox copy to safely clean and transform data without modifying production tables.</p>
-                                </div>
-                            </div>
-                            """)
-                        btn_s1, btn_s2 = st.columns([1.8, 2.5])
-                        with btn_s1:
+                        with ws_col_btn:
+                            is_creating = st.session_state.get("_is_creating_ws", False)
                             if st.button(
                                 "Create Cleaning Workspace",
-                                type="secondary",
+                                type="primary",
                                 use_container_width=True,
                                 key="ws_view_create_btn",
+                                disabled=is_creating,
                             ):
-                                with st.spinner(
-                                    "Provisioning isolated workspace copy..."
-                                ):
-                                    success, msg, details = create_workspace(
-                                        engine, db_name, tbl_name
-                                    )
-                                if success:
-                                    st.session_state.working_table_name = details[
-                                        "working_table_name"
-                                    ]
-                                    st.session_state.working_table_status = details[
-                                        "status"
-                                    ]
-                                    st.session_state.working_table_details = details
-                                    st.session_state.profile_result = None
-                                    st.success(msg)
-                                    st.rerun()
-                                else:
-                                    st.error(msg)
-                        with btn_s2:
-                            if st.button(
-                                "Return to Source Table",
-                                type="secondary",
-                                use_container_width=False,
-                                key="ws_view_back_btn",
-                            ):
-                                nav_to_view("Source Table")
-                                st.rerun()
+                                st.session_state._is_creating_ws = True
+                                try:
+                                    with st.spinner("Provisioning isolated workspace sandbox in MySQL..."):
+                                        success, msg, details = create_workspace(
+                                            engine, db_name, tbl_name
+                                        )
+                                    if success and details:
+                                        st.session_state.working_table_name = details["working_table_name"]
+                                        st.session_state.working_table_status = details["status"]
+                                        st.session_state.working_table_details = details
+                                        st.session_state.working_table_db = db_name
+                                        st.session_state.working_source_table = tbl_name
+                                        st.session_state.profile_result = None
+                                        st.query_params["working_table_name"] = details["working_table_name"]
+                                        st.toast("Cleaning workspace created successfully!")
+                                        safe_rerun()
+                                    else:
+                                        st.error(f"Failed to create cleaning workspace: {msg}")
+                                finally:
+                                    st.session_state._is_creating_ws = False
                 else:
                     working_tbl = st.session_state.working_table_name
 
@@ -4784,19 +4422,28 @@ else:
 
                     if workspace_info:
                         _ai_page_rendered = False
-                        if st.session_state.get("workspace_sub_tab") == "🤖 AI Assistant":
+                        if st.session_state.get("workspace_sub_tab") == "AI Assistant":
                             render_ai_assistant_main(
-                                on_back_to_hub=lambda: nav_to_view("🧹 Cleaning Workspace", "🏠 Cleaning Hub")
+                                on_back_to_hub=lambda: nav_to_view("Cleaning Workspace", "Cleaning Hub")
                             )
                             _ai_page_rendered = True
-                            active_sub = "🤖 AI Assistant"
+                            active_sub = "AI Assistant"
+                        elif st.session_state.get("workspace_sub_tab") == "Source Synchronization":
+                            render_source_sync_view(
+                                engine,
+                                db_name,
+                                tbl_name,
+                                working_tbl,
+                                on_back_to_hub=lambda: nav_to_view("Cleaning Workspace", "Cleaning Hub"),
+                            )
+                            active_sub = "Source Synchronization"
                         else:
                             active_sub = render_cleaning_tabs()
 
                         # =========================================
                         # SUB-VIEW 1: Overview & Cleaning Hub
                         # =========================================
-                        if active_sub == "🏠 Cleaning Hub":
+                        if active_sub == "Cleaning Hub":
                             render_section_header("Workspace metrics")
 
                             details = (
@@ -4889,7 +4536,7 @@ else:
                                     key="hub_refresh_preview_btn",
                                     help="Re-fetch latest data from workspace after cleaning operations",
                                 ):
-                                    st.rerun()
+                                    safe_rerun()
 
                             if not workspace_info["preview"].empty:
                                 preview_df = workspace_info["preview"]
@@ -4939,7 +4586,34 @@ else:
                                             "workspace"
                                         )
                                         st.session_state.show_profile_dialog = True
-                                        st.rerun()
+                                        safe_rerun()
+
+                            # Operation 8: Source Change Detection & Synchronization Card
+                            with st.container(border=True):
+                                ssync_col1, ssync_col2 = st.columns([2.5, 1.5], vertical_alignment="center")
+                                with ssync_col1:
+                                    render_html("""
+                                        <div class="dc-profiler-header-row">
+                                             <div class="dc-profiler-title" style="display:flex;align-items:center;gap:8px;">
+                                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0D9488" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                                                    <path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/>
+                                                </svg>
+                                                Source Change Detection & Sync
+                                             </div>
+                                        </div>
+                                        <div class="dc-profiler-desc">
+                                             Identify new INSERTs, changed UPDATEs, and DELETES occurring in the production source table since baseline snapshot without modifying the source.
+                                        </div>
+                                    """)
+                                with ssync_col2:
+                                    if st.button(
+                                        "Source Synchronization",
+                                        type="secondary",
+                                        use_container_width=False,
+                                        key="src_sync_hub_card_open_btn",
+                                    ):
+                                        nav_to_view("Cleaning Workspace", "Source Synchronization")
+                                        safe_rerun()
 
                             # Danger Zone: Delete Workspace
                             render_section_header("Danger zone")
@@ -4967,7 +4641,7 @@ else:
                                         if del_ok:
                                             reset_workspace_state()
                                             st.success(del_msg)
-                                            st.rerun()
+                                            safe_rerun()
                                         else:
                                             st.error(del_msg)
                                 with d_c2:
@@ -4976,7 +4650,7 @@ else:
                                         use_container_width=True,
                                         key="hub_teardown_cancel_btn",
                                     ):
-                                        st.rerun()
+                                        safe_rerun()
 
                             with st.container(border=True):
                                 dz_col1, dz_col2 = st.columns([2.5, 1.5], vertical_alignment="center")
@@ -4998,7 +4672,7 @@ else:
                         # =========================================
                         # SUB-VIEW 2: Whitespace Cleaning
                         # =========================================
-                        elif active_sub == "✂️ Whitespace Cleaning":
+                        elif active_sub == "Whitespace Cleaning":
                             if render_module_header(
                                 title="Whitespace Normalization & Trimming",
                                 subtitle="Execute automated whitespace trimming and regex collapsing across string and text columns in the sandbox copy.",
@@ -5008,9 +4682,9 @@ else:
                                 back_key="ws_back_to_hub_btn",
                             ):
                                 nav_to_view(
-                                    "🧹 Cleaning Workspace", "🏠 Cleaning Hub"
+                                    "Cleaning Workspace", "Cleaning Hub"
                                 )
-                                st.rerun()
+                                safe_rerun()
 
                             ws_text_cols = get_text_columns(
                                 engine, db_name, working_tbl
@@ -5057,7 +4731,7 @@ else:
                                         st.session_state.cleaning_report = report
                                         st.session_state.profile_result = None
                                         st.success(f"{msg}")
-                                        st.rerun()
+                                        safe_rerun()
                                     else:
                                         st.error(f"{msg}")
 
@@ -5162,15 +4836,15 @@ else:
                                             key="ws_proceed_to_blanks_btn",
                                         ):
                                             nav_to_view(
-                                                "🧹 Cleaning Workspace",
-                                                "📝 Blank & NULL Values",
+                                                "Cleaning Workspace",
+                                                "Blank & NULL Values",
                                             )
-                                            st.rerun()
+                                            safe_rerun()
 
                         # =========================================
                         # SUB-VIEW 3: Missing Value Cleaning
                         # =========================================
-                        elif active_sub == "📝 Blank & NULL Values":
+                        elif active_sub == "Blank & NULL Values":
                             if render_module_header(
                                 title="Missing Value Cleaning",
                                 subtitle="Scan for NULL / missing values, select columns, then replace them in one operation.",
@@ -5180,9 +4854,9 @@ else:
                                 back_key="ws_back_to_hub_btn",
                             ):
                                 nav_to_view(
-                                    "🧹 Cleaning Workspace", "🏠 Cleaning Hub"
+                                    "Cleaning Workspace", "Cleaning Hub"
                                 )
-                                st.rerun()
+                                safe_rerun()
 
                             # Session state init
                             if "mv_scan_results" not in st.session_state:
@@ -5210,7 +4884,7 @@ else:
                                         )
                                         st.session_state.mv_scan_done = True
                                         st.session_state.mv_selected_columns = []
-                                    st.rerun()
+                                    safe_rerun()
                             else:
                                 scan_results = st.session_state.mv_scan_results
                                 if not scan_results:
@@ -5272,7 +4946,7 @@ else:
                                                         st.session_state[
                                                             f"mv_chk_{c['column']}"
                                                         ] = True
-                                                    st.rerun()
+                                                    safe_rerun()
                                             with desel_col:
                                                 if st.button(
                                                     "Deselect All",
@@ -5286,7 +4960,7 @@ else:
                                                         st.session_state[
                                                             f"mv_chk_{c['column']}"
                                                         ] = False
-                                                    st.rerun()
+                                                    safe_rerun()
 
                                         for col_info in problem_cols:
                                             c_name = col_info["column"]
@@ -5319,7 +4993,7 @@ else:
                                                     st.session_state.mv_selected_columns.remove(
                                                         c_name
                                                     )
-                                                st.rerun()
+                                                safe_rerun()
 
                                     # ---------- RIGHT: Operational ----------
                                     with right_col:
@@ -5428,7 +5102,7 @@ else:
                                                         "text_reports": all_reports,
                                                         "step": "awaiting",
                                                     }
-                                                    st.rerun()
+                                                    safe_rerun()
 
                                                 # 3. No non‑text columns → finalize
                                                 if all_reports:
@@ -5445,7 +5119,7 @@ else:
                                                     st.session_state.profile_result = (
                                                         None
                                                     )
-                                                    st.rerun()
+                                                    safe_rerun()
 
                                             # ---- Confirmation UI for non‑text columns ----
                                             if (
@@ -5496,7 +5170,7 @@ else:
                                                     ):
                                                         conf["decisions"] = decisions
                                                         conf["step"] = "confirmed"
-                                                        st.rerun()
+                                                        safe_rerun()
                                                 with col_cancel:
                                                     if st.button(
                                                         "Cancel",
@@ -5522,7 +5196,7 @@ else:
                                                         del (
                                                             st.session_state.mv_nontext_confirm
                                                         )
-                                                        st.rerun()
+                                                        safe_rerun()
                                                 st.stop()
 
                                             # ---- Process non‑text columns after confirmation ----
@@ -5586,7 +5260,7 @@ else:
                                                 }
                                                 st.session_state.profile_result = None
                                                 del st.session_state.mv_nontext_confirm
-                                                st.rerun()
+                                                safe_rerun()
                                         else:
                                             st.info(
                                                 "Select columns on the left to enable replacement options."
@@ -5666,7 +5340,7 @@ else:
                                     st.session_state.mv_scan_done = False
                                     st.session_state.mv_scan_results = None
                                     st.session_state.mv_selected_columns = []
-                                    st.rerun()
+                                    safe_rerun()
 
                             col_b_next, _ = st.columns([2, 3])
                             with col_b_next:
@@ -5676,13 +5350,13 @@ else:
                                     key="blanks_proceed_to_casing_btn",
                                 ):
                                     st.session_state.workspace_sub_tab = (
-                                        "🔤 Text Casing"
+                                        "Text Casing"
                                     )
-                                    st.rerun()
+                                    safe_rerun()
                         # =========================================
-                        # SUB-VIEW 4: 🔤 Text Casing Normalization
+                        # SUB-VIEW 4: Text Casing Normalization
                         # =========================================
-                        elif active_sub == "🔤 Text Casing":
+                        elif active_sub == "Text Casing":
                             if render_module_header(
                                 title="Text Casing Normalization",
                                 subtitle="Standardize text capitalization to lowercase, UPPERCASE, or Title Case across text columns in the sandbox. The original source table is never modified.",
@@ -5692,9 +5366,9 @@ else:
                                 back_key="casing_back_to_hub_btn",
                             ):
                                 nav_to_view(
-                                    "🧹 Cleaning Workspace", "🏠 Cleaning Hub"
+                                    "Cleaning Workspace", "Cleaning Hub"
                                 )
-                                st.rerun()
+                                safe_rerun()
 
                             text_cols = get_text_columns(engine, db_name, working_tbl)
 
@@ -5834,7 +5508,7 @@ else:
                                                         None
                                                     )
                                                     st.success(f"{c_msg}")
-                                                    st.rerun()
+                                                    safe_rerun()
                                                 else:
                                                     st.error(f"{c_msg}")
 
@@ -5958,14 +5632,14 @@ else:
                                             key="casing_proceed_to_dup_btn",
                                         ):
                                             st.session_state.workspace_sub_tab = (
-                                                "🔁 Duplicate Handling"
+                                                "Duplicate Handling"
                                             )
-                                            st.rerun()
+                                            safe_rerun()
 
                         # =========================================
                         # SUB-VIEW 5: Duplicate Handling
                         # =========================================
-                        elif active_sub == "🔁 Duplicate Handling":
+                        elif active_sub == "Duplicate Handling":
                             if render_module_header(
                                 title="Duplicate Handling",
                                 subtitle="Detect and remove duplicate records based on one or more duplicate key columns. The original source table is never modified.",
@@ -5975,10 +5649,10 @@ else:
                                 back_key="dup_back_to_hub_btn",
                             ):
                                 nav_to_view(
-                                    "🧹 Cleaning Workspace",
-                                    "🏠 Cleaning Hub",
+                                    "Cleaning Workspace",
+                                    "Cleaning Hub",
                                 )
-                                st.rerun()
+                                safe_rerun()
 
                             inspector = inspect(engine)
                             table_cols_info = inspector.get_columns(
@@ -6395,7 +6069,7 @@ else:
                                                                     st.session_state[
                                                                         eye_key
                                                                     ] = not is_exp
-                                                                    st.rerun()
+                                                                    safe_rerun()
                                                             for idx, c in enumerate(
                                                                 display_cols
                                                             ):
@@ -6622,7 +6296,7 @@ else:
                                                         st.success(
                                                             f"Duplicate removal completed: {rem_msg}"
                                                         )
-                                                        st.rerun()
+                                                        safe_rerun()
                                                     else:
                                                         st.error(f"{rem_msg}")
 
@@ -6781,14 +6455,14 @@ else:
                                             key="dup_proceed_to_special_chars_btn",
                                         ):
                                             st.session_state.workspace_sub_tab = (
-                                                "🔣 Special Character Cleaning"
+                                                "Special Character Cleaning"
                                             )
-                                            st.rerun()
+                                            safe_rerun()
 
                         # =========================================
-                        # SUB-VIEW 6: 🔣 Special Character Cleaning
+                        # SUB-VIEW 6: Special Character Cleaning
                         # =========================================
-                        elif active_sub == "🔣 Special Character Cleaning":
+                        elif active_sub == "Special Character Cleaning":
                             if render_module_header(
                                 title="Special Character Cleaning",
                                 subtitle="Identify and clean unwanted control characters, non-printable characters, and special symbols from text columns. Your original source table is never modified.",
@@ -6798,9 +6472,9 @@ else:
                                 back_key="sc_back_to_hub_btn",
                             ):
                                 nav_to_view(
-                                    "🧹 Cleaning Workspace", "🏠 Cleaning Hub"
+                                    "Cleaning Workspace", "Cleaning Hub"
                                 )
-                                st.rerun()
+                                safe_rerun()
 
                             text_cols_info = get_text_columns_with_types(engine, db_name, working_tbl)
                             text_col_names = [c["name"] for c in text_cols_info]
@@ -6865,7 +6539,7 @@ else:
                                                 st.session_state[f"sc_target_col_{c_info['name']}"] = True
                                             st.session_state.sc_scan_executed = False
                                             st.session_state.sc_scan_results = None
-                                            st.rerun()
+                                            safe_rerun()
                                     with col_btn2:
                                         if st.button("Deselect All", key="sc_col_deselect_all_btn", use_container_width=True):
                                             st.session_state.sc_selected_columns = []
@@ -6873,7 +6547,7 @@ else:
                                                 st.session_state[f"sc_target_col_{c_info['name']}"] = False
                                             st.session_state.sc_scan_executed = False
                                             st.session_state.sc_scan_results = None
-                                            st.rerun()
+                                            safe_rerun()
 
                                     # Column checkboxes showing MySQL data type
                                     col_grid = st.columns(min(3, max(1, len(text_cols_info))))
@@ -6915,7 +6589,7 @@ else:
                                             st.session_state.sc_mode = new_m
                                             st.session_state.sc_scan_executed = False
                                             st.session_state.sc_scan_results = None
-                                            st.rerun()
+                                            safe_rerun()
 
                                     with mode_col2:
                                         if st.session_state.sc_mode == "replace":
@@ -6930,7 +6604,7 @@ else:
                                                 st.session_state.sc_replacement = repl_val
                                                 st.session_state.sc_scan_executed = False
                                                 st.session_state.sc_scan_results = None
-                                                st.rerun()
+                                                safe_rerun()
 
                                     st.markdown("---")
                                     st.markdown("#### 3. Character Selection")
@@ -6958,7 +6632,7 @@ else:
                                                     st.session_state[f"sc_ctrl_chk_{key}"] = True
                                                 st.session_state.sc_scan_executed = False
                                                 st.session_state.sc_scan_results = None
-                                                st.rerun()
+                                                safe_rerun()
                                         with ctrl_btn2:
                                             if st.button("Deselect All", key="sc_ctrl_deselect_all_btn", use_container_width=True):
                                                 st.session_state.sc_control_chars = []
@@ -6966,7 +6640,7 @@ else:
                                                     st.session_state[f"sc_ctrl_chk_{key}"] = False
                                                 st.session_state.sc_scan_executed = False
                                                 st.session_state.sc_scan_results = None
-                                                st.rerun()
+                                                safe_rerun()
 
                                         for key in CONTROL_CHARS.keys():
                                             k = f"sc_ctrl_chk_{key}"
@@ -7001,7 +6675,7 @@ else:
                                                     st.session_state[f"sc_np_chk_{key}"] = True
                                                 st.session_state.sc_scan_executed = False
                                                 st.session_state.sc_scan_results = None
-                                                st.rerun()
+                                                safe_rerun()
                                         with np_btn2:
                                             if st.button("Deselect All", key="sc_np_deselect_all_btn", use_container_width=True):
                                                 st.session_state.sc_non_printable = []
@@ -7009,7 +6683,7 @@ else:
                                                     st.session_state[f"sc_np_chk_{key}"] = False
                                                 st.session_state.sc_scan_executed = False
                                                 st.session_state.sc_scan_results = None
-                                                st.rerun()
+                                                safe_rerun()
 
                                         for key in NON_PRINTABLE_CHARS.keys():
                                             k = f"sc_np_chk_{key}"
@@ -7040,7 +6714,7 @@ else:
                                                     st.session_state[f"sc_spec_chk_{s_idx}"] = True
                                                 st.session_state.sc_scan_executed = False
                                                 st.session_state.sc_scan_results = None
-                                                st.rerun()
+                                                safe_rerun()
                                         with spec_btn2:
                                             if st.button("Deselect All", key="sc_spec_deselect_all_btn", use_container_width=True):
                                                 st.session_state.sc_special_chars = []
@@ -7048,7 +6722,7 @@ else:
                                                     st.session_state[f"sc_spec_chk_{s_idx}"] = False
                                                 st.session_state.sc_scan_executed = False
                                                 st.session_state.sc_scan_results = None
-                                                st.rerun()
+                                                safe_rerun()
 
                                         for s_idx, (ch, _) in enumerate(COMMON_SPECIAL_CHARS):
                                             k = f"sc_spec_chk_{s_idx}"
@@ -7086,7 +6760,7 @@ else:
                                             st.session_state.sc_custom_chars = cust_in
                                             st.session_state.sc_scan_executed = False
                                             st.session_state.sc_scan_results = None
-                                            st.rerun()
+                                            safe_rerun()
 
                                     st.markdown("---")
                                     # Summary of active rules
@@ -7122,7 +6796,7 @@ else:
                                             st.session_state.sc_replacement = ""
                                             st.session_state.sc_scan_results = None
                                             st.session_state.sc_scan_executed = False
-                                            st.rerun()
+                                            safe_rerun()
 
                                     if scan_btn:
                                         if selected_cols_count == 0:
@@ -7144,7 +6818,7 @@ else:
                                                     non_printable_selected=st.session_state.sc_non_printable,
                                                 )
                                                 st.session_state.sc_scan_executed = True
-                                            st.rerun()
+                                            safe_rerun()
 
                                 # ========================================================
                                 # Interactive Preview Section (Safe - Never modifies DB)
@@ -7244,7 +6918,7 @@ else:
                                                 })
 
                                                 st.success(msg)
-                                                st.rerun()
+                                                safe_rerun()
                                             else:
                                                 st.error(msg)
 
@@ -7355,13 +7029,13 @@ else:
                                                 use_container_width=True,
                                                 key="sc_proceed_to_datefmt_btn",
                                             ):
-                                                st.session_state.workspace_sub_tab = "📅 Date Formatting"
-                                                st.rerun()
+                                                st.session_state.workspace_sub_tab = "Date Formatting"
+                                                safe_rerun()
 
                         # =========================================
                         # SUB-VIEW 7: Date Formatting
                         # =========================================
-                        elif active_sub == "📅 Date Formatting":
+                        elif active_sub == "Date Formatting":
                             if render_module_header(
                                 title="Date Formatting",
                                 subtitle="Validate and preview date formatting for native DATE/DATETIME/TIMESTAMP columns. The original source table is never modified. Native MySQL date storage is binary — display format is applied at query time via DATE_FORMAT().",
@@ -7371,9 +7045,9 @@ else:
                                 back_key="datefmt_back_to_hub_btn",
                             ):
                                 nav_to_view(
-                                    "🧹 Cleaning Workspace", "🏠 Cleaning Hub"
+                                    "Cleaning Workspace", "Cleaning Hub"
                                 )
-                                st.rerun()
+                                safe_rerun()
 
                             date_cols = get_date_columns(engine, db_name, working_tbl)
 
@@ -7503,7 +7177,7 @@ else:
                                                 )
                                                 st.session_state.profile_result = None
                                                 st.success(f"{msg}")
-                                                st.rerun()
+                                                safe_rerun()
                                             elif validate_btn and not success:
                                                 st.error(f"{msg}")
 
@@ -7535,7 +7209,7 @@ else:
                                                         None
                                                     )
                                                     st.success(f"{apply_msg}")
-                                                    st.rerun()
+                                                    safe_rerun()
                                                 else:
                                                     st.error(f"{apply_msg}")
 
@@ -7625,7 +7299,7 @@ else:
                                                 "workspace"
                                             )
                                             st.session_state.show_profile_dialog = True
-                                            st.rerun()
+                                            safe_rerun()
 
                             # Apply Formatting Report
                             if st.session_state.get("date_format_apply_report"):
@@ -7664,9 +7338,9 @@ else:
                                             type="secondary",
                                             key="datefmt_apply_refresh_btn",
                                         ):
-                                            st.rerun()
+                                            safe_rerun()
 
-                        elif active_sub == "🗓️ Advanced Date Standardization":
+                        elif active_sub == "Advanced Date Standardization":
                             if render_module_header(
                                 title="Advanced Date Standardization",
                                 subtitle="Detect and standardize date-related values stored inside VARCHAR or TEXT columns using strict deterministic rules (Text Month Detection and Numeric Date Detection with 4-digit Year & Day > 12). Always creates a new output column, sets ambiguous or invalid dates to NULL, and preserves the original column completely.",
@@ -7676,9 +7350,9 @@ else:
                                 back_key="adv_date_back_to_hub_btn",
                             ):
                                 nav_to_view(
-                                    "🧹 Cleaning Workspace", "🏠 Cleaning Hub"
+                                    "Cleaning Workspace", "Cleaning Hub"
                                 )
-                                st.rerun()
+                                safe_rerun()
 
                             # Initialize session state for Advanced Date Standardization
                             if "adv_date_scan_results" not in st.session_state:
@@ -7774,7 +7448,7 @@ else:
                                             st.session_state.adv_date_preview_data = (
                                                 None
                                             )
-                                            st.rerun()
+                                            safe_rerun()
 
                                     # Scan Result UI Table (Section 17)
                                     if (
@@ -8004,7 +7678,7 @@ else:
                                                         None
                                                     )
                                                     st.success(f"{msg}")
-                                                    st.rerun()
+                                                    safe_rerun()
                                                 else:
                                                     st.error(f"{msg}")
 
@@ -8078,7 +7752,7 @@ else:
                                             "Note: Ambiguous dates (e.g. 05/06/2026), invalid calendar dates (e.g. 31/02/2026), and non-date strings are intentionally set to NULL in the output column while preserving the source column untouched."
                                         )
 
-                        elif active_sub == "☑️ Boolean Normalization":
+                        elif active_sub == "Boolean Normalization":
                             if render_module_header(
                                 title="Boolean / Yes-No Normalization",
                                 subtitle="Semantic Boolean detection across all columns (both declared Boolean and VARCHAR/Text/Numeric columns). Scans actual column values, distinguishes Physical vs. Logical datatype, computes confidence, previews mappings, and normalizes with full Undo support.",
@@ -8088,9 +7762,9 @@ else:
                                 back_key="bool_back_to_hub_btn",
                             ):
                                 nav_to_view(
-                                    "🧹 Cleaning Workspace", "🏠 Cleaning Hub"
+                                    "Cleaning Workspace", "Cleaning Hub"
                                 )
-                                st.rerun()
+                                safe_rerun()
 
                             schema_cols = workspace_info.get("schema", [])
                             total_scannable = len(schema_cols)
@@ -8173,7 +7847,7 @@ else:
                                             col_name,
                                             sample_limit=sample_limit,
                                         )
-                                    st.rerun()
+                                    safe_rerun()
 
                             # Transformation History & Undo Banner
                             if st.session_state.bool_history:
@@ -8222,7 +7896,7 @@ else:
                                                     st.session_state.profile_result = (
                                                         None
                                                     )
-                                                    st.rerun()
+                                                    safe_rerun()
                                                 else:
                                                     st.error(f"{u_msg}")
 
@@ -8559,7 +8233,7 @@ else:
                                                             st.session_state.profile_result = (
                                                                 None
                                                             )
-                                                            st.rerun()
+                                                            safe_rerun()
                                                         else:
                                                             st.error(f"{msg}")
 
@@ -8602,7 +8276,7 @@ else:
                         # =========================================
                         # SUB-VIEW 10: Intelligent Numeric Data Cleaning
                         # =========================================
-                        elif active_sub == "🔢 Numeric Data Cleaning":
+                        elif active_sub == "Numeric Data Cleaning":
                             if render_module_header(
                                 title="Intelligent Numeric Data Detection & Conversion",
                                 subtitle="Automatically scan MySQL text-based columns (VARCHAR, CHAR, TEXT) for numeric representations, recommend safe types (INT, BIGINT, DECIMAL, DOUBLE), inspect and normalize formatting rules, preview value-level conversions, and safely execute schema type alterations exclusively on the isolated cleaning workspace.",
@@ -8612,9 +8286,9 @@ else:
                                 back_key="num_back_to_hub_btn",
                             ):
                                 nav_to_view(
-                                    "🧹 Cleaning Workspace", "🏠 Cleaning Hub"
+                                    "Cleaning Workspace", "Cleaning Hub"
                                 )
-                                st.rerun()
+                                safe_rerun()
 
                             # Discover eligible columns
                             eligible_text_col_info = get_eligible_text_columns(
@@ -8716,7 +8390,7 @@ else:
                                             if qual_cols:
                                                 st.session_state.numeric_selected_col = qual_cols[0]
                                                 st.session_state.num_active_tab_source = "auto"
-                                        st.rerun()
+                                        safe_rerun()
 
                                     scan_results = st.session_state.get("numeric_scan_results")
                                     if scan_results:
@@ -8867,7 +8541,7 @@ else:
                                                 selected_manual_choice = selected_manual_choice.get("name", "")
                                             st.session_state.numeric_selected_col = str(selected_manual_choice)
                                             st.session_state.num_active_tab_source = "manual"
-                                            st.rerun()
+                                            safe_rerun()
 
                                 # If a column is selected (via Auto Scan or Manual Selection)
                                 active_numeric_col = st.session_state.get("numeric_selected_col")
@@ -9249,6 +8923,16 @@ else:
                                                     <div><b>New Column Name:</b> <code>{new_col_name if new_col_name else 'N/A'}</code></div>
                                                     <div><b>Normalization Rules:</b> <span style="font-size: 0.8rem;">{norm_rules_summary}</span></div>
                                                 </div>
+                                                """,
+                                                unsafe_allow_html=True,
+                                            )
+                                        with c_sum2:
+                                            st.markdown(
+                                                f"""
+                                                <div style="font-size: 0.85rem; line-height: 1.6; color: var(--dq-slate);">
+                                                    <div><b>Total Rows to Process:</b> {total_r:,}</div>
+                                                    <div><b>Valid Values:</b> {valid_r:,} ({compat_pct:.1f}%)</div>
+                                                    <div><b>Values Normalized:</b> {col_analysis['normalized_count']:,}</div>
                                                     <div><b>Invalid / Unresolved Values:</b> {inv_cnt + ambig_cnt + ident_cnt:,}</div>
                                                     <div><b>NULL Values:</b> {null_cnt:,}</div>
                                                     <div><b>Precision / Data-Loss Warnings:</b> <span style="color: {'#B45309' if precision_warnings else '#0F766E'};">{warn_summary}</span></div>
@@ -9329,8 +9013,8 @@ else:
                                     col_foot_left, col_foot_right = st.columns([1.5, 3.5], vertical_alignment="center")
                                     with col_foot_left:
                                         if st.button("Back to Cleaning Hub", key="num_footer_back_btn"):
-                                            nav_to_view("🧹 Cleaning Workspace", "🏠 Cleaning Hub")
-                                            st.rerun()
+                                            nav_to_view("Cleaning Workspace", "Cleaning Hub")
+                                            safe_rerun()
                                     with col_foot_right:
                                         col_note, col_confirm = st.columns([2.3, 1.7], vertical_alignment="center")
                                         with col_note:
@@ -9384,7 +9068,7 @@ else:
                                             st.session_state.profile_result = None
                                             st.session_state.numeric_scan_results = None
                                             st.success(f"{conv_msg}")
-                                            st.rerun()
+                                            safe_rerun()
                                         else:
                                             st.error(f"Conversion Failed: {conv_msg}")
 
@@ -9435,23 +9119,13 @@ else:
                                                     unsafe_allow_html=True,
                                                 )
 
-                        elif active_sub == "🤖 AI Assistant":
-                            if not _ai_page_rendered:
-                                render_ai_assistant_main(
-                                    on_back_to_hub=lambda: nav_to_view("🧹 Cleaning Workspace", "🏠 Cleaning Hub")
-                                )
-
-                        elif active_sub == "🧠 AI Column Analysis and Cleaning":
-                            render_ai_column_cleaning_view(
-                                engine=engine,
-                                db_name=db_name,
-                                tbl_name=tbl_name,
-                                on_back_to_hub=lambda: nav_to_view("🧹 Cleaning Workspace", "🏠 Cleaning Hub")
-                            )
-
             # ── Floating Window (Modal Dialog): Data Profile ────────────────
             if st.session_state.get("show_profile_dialog"):
                 render_data_profile_dialog(engine, db_name, tbl_name)
+
+            # ── Floating Window (Modal Dialog): Teardown Workspace ─────────
+            if st.session_state.get("show_teardown_dialog") and st.session_state.get("working_table_name"):
+                render_teardown_confirmation_dialog(engine, db_name, st.session_state.working_table_name)
 
         elif (
             st.session_state.selected_db

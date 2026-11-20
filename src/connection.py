@@ -5,15 +5,22 @@ from sqlalchemy.exc import OperationalError, ProgrammingError, SQLAlchemyError
 import logging
 import secrets
 import threading
+import sys
 
 logger = logging.getLogger(__name__)
+
+# Ensure sessions and lock survive Streamlit module reloads across reruns
+if not hasattr(sys, "_mysql_connection_manager_sessions"):
+    sys._mysql_connection_manager_sessions: Dict[str, Dict[str, Any]] = {}
+if not hasattr(sys, "_mysql_connection_manager_lock"):
+    sys._mysql_connection_manager_lock = threading.Lock()
 
 
 class MySQLConnectionManager:
     """Handles secure MySQL connections and server-side connection sessions."""
 
-    _sessions: Dict[str, Dict[str, Any]] = {}
-    _lock = threading.Lock()
+    _sessions: Dict[str, Dict[str, Any]] = sys._mysql_connection_manager_sessions
+    _lock: threading.Lock = sys._mysql_connection_manager_lock
 
     @staticmethod
     def build_connection_url(
