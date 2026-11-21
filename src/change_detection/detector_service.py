@@ -286,7 +286,16 @@ class SourceChangeDetectionService:
         # Migrate workspaces created before latest-observed snapshots existed.
         if not config.observed_snapshot_table:
             if not config.pk_config.columns:
-                raise RuntimeError("Cannot migrate synchronization tracking without a primary key.")
+                return SyncBatchResult(
+                    batch_id=batch_id,
+                    workspace_table=workspace_table,
+                    source_db=source_db,
+                    source_table=source_table,
+                    status=SyncStatus.FAILED,
+                    started_at=started_at,
+                    completed_at=datetime.now(),
+                    error_message="Cannot migrate synchronization tracking without a primary key.",
+                )
             legacy_events = _restore_legacy_approved_snapshot(engine, source_db, config)
             config.observed_snapshot_table = get_observed_snapshot_table_name(
                 source_table, workspace_table

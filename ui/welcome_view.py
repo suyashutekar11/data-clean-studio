@@ -107,57 +107,14 @@ def render_app_header(
 ) -> None:
     """
     Renders top navigation header:
-    - Connected: Slim navy breadcrumb navigation bar with connection indicator.
+    - Connected: Connection status capsule shown in the top-right corner.
     """
     import html as html_lib
 
     if not connected:
         return
 
-    # ── 2. Connected Mode: Slim 64px Navy Bar with Breadcrumb Navigation ──
-
-    # Determine breadcrumb items
-    db_val = database or st.session_state.get("selected_db") or ""
-    if db_val == "-- Select Database --":
-        db_val = ""
-
-    tbl_val = table or st.session_state.get("selected_table") or ""
-    if tbl_val == "-- Select Table --":
-        tbl_val = ""
-
-    mod_val = module or ""
-    if not mod_val:
-        act_view = st.session_state.get("active_view", "")
-        ws_tbl = st.session_state.get("working_table_name")
-        if "Cleaning Workspace" in act_view and ws_tbl:
-            sub = st.session_state.get("workspace_sub_tab", "")
-            if sub:
-                # Strip leading emoji if present
-                parts = sub.split(" ", 1)
-                mod_val = parts[-1] if len(parts) > 1 and not parts[0].isalnum() else sub
-
-    # Build breadcrumb HTML
-    crumbs_html = []
-    if not db_val:
-        crumbs_html.append('<span class="landing-hdr-bc-last">DataClean Studio</span>')
-    elif db_val and not tbl_val:
-        crumbs_html.append(f'<span class="landing-hdr-bc-last">{html_lib.escape(str(db_val))}</span>')
-    elif db_val and tbl_val and not mod_val:
-        crumbs_html.append(f'<a href="?bc_nav=db" target="_self" class="landing-hdr-bc-muted">{html_lib.escape(str(db_val))}</a>')
-        crumbs_html.append('<span class="landing-hdr-bc-sep">/</span>')
-        crumbs_html.append(f'<span class="landing-hdr-bc-last">{html_lib.escape(str(tbl_val))}</span>')
-    else:
-        crumbs_html.append(f'<a href="?bc_nav=db" target="_self" class="landing-hdr-bc-muted">{html_lib.escape(str(db_val))}</a>')
-        crumbs_html.append('<span class="landing-hdr-bc-sep">/</span>')
-        crumbs_html.append(f'<a href="?bc_nav=table" target="_self" class="landing-hdr-bc-muted" title="{html_lib.escape(str(tbl_val))}">{html_lib.escape(str(tbl_val))}</a>')
-        crumbs_html.append('<span class="landing-hdr-bc-sep">/</span>')
-        crumbs_html.append(f'<span class="landing-hdr-bc-last">{html_lib.escape(str(mod_val))}</span>')
-
-    breadcrumb_markup = f"""
-    <div class="landing-hdr-breadcrumb">
-        {''.join(crumbs_html)}
-    </div>
-    """
+    # ── 2. Connected Mode: Connection Status Capsule (top-right) ──
 
     # Build connection chip HTML
     if connected:
@@ -184,55 +141,15 @@ def render_app_header(
             width: 100%;
             margin: 0 0 16px 0;
             box-sizing: border-box;
-        }}
-        .landing-hdr-bar {{
-            background: #072635 !important;
-            border-radius: 12px !important;
-            height: 64px !important;
-            min-height: 64px !important;
-            max-height: 64px !important;
-            padding: 0 20px !important;
             display: flex !important;
-            align-items: center !important;
-            justify-content: space-between !important;
-            box-shadow: 0 2px 8px rgba(7, 38, 53, 0.18) !important;
-            box-sizing: border-box !important;
-        }}
-        .landing-hdr-breadcrumb {{
-            display: flex !important;
-            align-items: center !important;
-            gap: 8px !important;
-            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif !important;
-            font-size: 13.5px !important;
-            line-height: 1 !important;
-            overflow: hidden !important;
-            white-space: nowrap !important;
-            text-overflow: ellipsis !important;
-        }}
-        .landing-hdr-bc-muted {{
-            color: #94A3B8 !important;
-            text-decoration: none !important;
-            font-weight: 400 !important;
-            transition: color 150ms ease !important;
-        }}
-        .landing-hdr-bc-muted:hover {{
-            color: #CBD5E1 !important;
-            text-decoration: underline !important;
-        }}
-        .landing-hdr-bc-sep {{
-            color: #64748B !important;
-            font-size: 13px !important;
-            user-select: none !important;
-        }}
-        .landing-hdr-bc-last {{
-            color: #FFFFFF !important;
-            font-weight: 500 !important;
+            justify-content: flex-end !important;
         }}
         .landing-hdr-meta {{
             display: flex !important;
             align-items: center !important;
             gap: 10px !important;
             flex-shrink: 0 !important;
+            margin-left: auto !important;
         }}
         .landing-hdr-pill {{
             background: #FFFFFF !important;
@@ -269,23 +186,9 @@ def render_app_header(
             background: #10B981 !important;
             box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.2) !important;
         }}
-        @media (max-width: 640px) {{
-            .landing-hdr-bar {{
-                padding: 0 12px !important;
-            }}
-            .landing-hdr-breadcrumb {{
-                font-size: 12px !important;
-                gap: 6px !important;
-            }}
-        }}
         </style>
 
-        <div class="landing-hdr-bar">
-            {breadcrumb_markup}
-            <div class="landing-hdr-meta">
-                {status_html}
-            </div>
-        </div>
+        {status_html}
     </div>
     """
     render_html(header_content)

@@ -1548,12 +1548,22 @@ a.bc-item:hover {
 }
 
 /* ── 14. SOURCE SELECTION & CLEANING WORKSPACE REDESIGN (PHASE 1) ── */
-div.st-key-source_selection_block {
-    margin-bottom: 4px !important;
+div.st-key-source_selection_block,
+div[class*="st-key-source_selection_block"] {
+    background: transparent !important;
+    border: 1px solid #334155 !important;
+    border-radius: 14px !important;
+    padding: 16px 20px !important;
+    box-sizing: border-box !important;
+    margin-top: 6px !important;
+    margin-bottom: 16px !important;
+}
+div.st-key-source_selection_block .dq-section-title {
+    margin-bottom: 10px !important;
 }
 div.st-key-source_selection_block div[data-baseweb="select"] > div {
     background: #FFFFFF !important;
-    border: 1px solid #CBD5E1 !important;
+    border: 1px solid #475569 !important;
     border-radius: 10px !important;
     min-height: 42px !important;
     height: 42px !important;

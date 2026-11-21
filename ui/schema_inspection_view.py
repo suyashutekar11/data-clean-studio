@@ -16,7 +16,6 @@ import html
 import re
 from typing import Any, Dict, List
 import streamlit as st
-from ui.components import render_html
 
 
 # ═════════════════════════════════════════════════════════════════════
@@ -1335,6 +1334,7 @@ def get_schema_inspection_css() -> str:
 
 def render_schema_inspection_header() -> None:
     """Renders the top section heading with the database icon container."""
+    from ui.components import render_html
     st.markdown(f"<style>\n{get_schema_inspection_css()}\n</style>", unsafe_allow_html=True)
     html_markup = f"""
     <div class="schema-inspection-header">
@@ -1377,6 +1377,7 @@ def render_schema_structure_tab(schema_data: List[Dict[str, Any]]) -> None:
     1. Summary Metric Cards: Total Columns, Primary Key Columns, Nullable Columns.
     2. Redesigned Schema Table with contextual badges, alternating rows, and hover effects.
     """
+    from ui.components import render_html
     if not schema_data:
         st.info("No columns returned for this table.")
         return
@@ -1560,6 +1561,7 @@ def render_live_data_preview_tab(engine: Any, db_name: str, tbl_name: str) -> No
        - RAW DATABASE VALUES PRESERVED 100% (zero formatting, no currency signs, no thousand separators, no date conversions).
     """
     from src.metadata import MySQLMetadataInspector
+    from ui.components import render_html
     import pandas as pd
 
     slider_key = f"live_preview_sample_size_{tbl_name}"

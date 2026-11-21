@@ -10,6 +10,9 @@ __pycache__/
 .streamlit/secrets.toml
 *.log
 
+# Database password file (never commit real credentials)
+.db_password
+
 .planning/
 
 # Exclude docs & presentation files

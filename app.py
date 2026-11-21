@@ -1,4 +1,5 @@
 import html
+import os
 import re
 import streamlit as st
 import pandas as pd
@@ -7,6 +8,26 @@ from datetime import date, datetime
 from typing import Any, Dict, List, Optional, Tuple
 from sqlalchemy import inspect, text
 from fpdf import FPDF
+
+
+def _load_default_password() -> str:
+    """Read default database password from a local file if present.
+
+    Looks for ``.db_password`` in the project root. If the file exists,
+    its contents (stripped of surrounding whitespace) are returned as the
+    default password so the user doesn't have to retype it every run.
+    If the file is missing, an empty string is returned and the user must
+    enter the password manually in the UI.
+    """
+    password_file = os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), ".db_password"
+    )
+    try:
+        with open(password_file, "r", encoding="utf-8") as f:
+            return f.read().strip()
+    except (FileNotFoundError, OSError):
+        return ""
+
 
 # ═════════════════════════════════════════════════════════════════════
 # Safe Rerun Guard — Prevents React DOM "removeChild" NotFoundError
@@ -3651,7 +3672,7 @@ with st.sidebar:
             password = st.text_input(
                 "Password",
                 type="password",
-                value="",
+                value=_load_default_password(),
                 placeholder="Enter your database password",
                 key="sb_pass_input",
             )
@@ -3823,7 +3844,7 @@ with st.sidebar:
         password = st.text_input(
             "Password",
             type="password",
-            value=st.session_state.conn_config.get("password", ""),
+            value=_load_default_password(),
             placeholder="Enter your database password",
             key="sb_pass_input_main",
         )
@@ -4060,11 +4081,34 @@ else:
         # Step 2: Source Selection Cards
         # =====================================================
         st.markdown(
-            '<div class="dq-section-title">Source Database & Table Selection</div>',
+            """
+            <style>
+            div.st-key-source_selection_block,
+            div[class*="st-key-source_selection_block"] {
+                background: transparent !important;
+                border: 1px solid #334155 !important;
+                border-radius: 14px !important;
+                padding: 16px 20px !important;
+                box-sizing: border-box !important;
+                margin-top: 6px !important;
+                margin-bottom: 16px !important;
+            }
+            div.st-key-source_selection_block .dq-section-title {
+                margin-bottom: 10px !important;
+            }
+            div.st-key-source_selection_block div[data-baseweb="select"] > div {
+                border: 1px solid #475569 !important;
+            }
+            </style>
+            """,
             unsafe_allow_html=True,
         )
 
         with st.container(key="source_selection_block"):
+            st.markdown(
+                '<div class="dq-section-title">Source Database & Table Selection</div>',
+                unsafe_allow_html=True,
+            )
             sel_col1, sel_col2 = st.columns(2)
 
             with sel_col1:
