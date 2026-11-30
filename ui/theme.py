@@ -33,6 +33,29 @@ def inject_theme() -> None:
     """Injects the enterprise solid light design system into the Streamlit application."""
     css = _build_css()
     st.markdown(f"<style>\n{css}\n</style>", unsafe_allow_html=True)
+    # Keep Streamlit's outer page wrappers clear after the full theme cascade.
+    # Inner cards retain their own surfaces; the page background remains visible.
+    st.markdown(
+        """
+        <style>
+        [data-testid="stAppViewContainer"] [data-testid="stMain"],
+        [data-testid="stAppViewContainer"] [data-testid="stMain"] > div,
+        [data-testid="stAppViewContainer"] [data-testid="stMainBlockContainer"],
+        [data-testid="stAppViewContainer"] [data-testid="stMainBlockContainer"] > div,
+        [data-testid="stAppViewContainer"] .main .block-container,
+        [data-testid="stAppViewContainer"] [data-testid="stMainBlockContainer"] > [data-testid="stVerticalBlock"],
+        [data-testid="stAppViewContainer"] [data-testid="stVerticalBlockBorderWrapper"]:has(div.st-key-_main_nav_radio) {
+            background: transparent !important;
+            background-color: transparent !important;
+            background-image: none !important;
+            border: 0 !important;
+            border-radius: 0 !important;
+            box-shadow: none !important;
+        }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
 
 
 # Backwards compatibility alias
@@ -1550,34 +1573,44 @@ a.bc-item:hover {
 /* ── 14. SOURCE SELECTION & CLEANING WORKSPACE REDESIGN (PHASE 1) ── */
 div.st-key-source_selection_block,
 div[class*="st-key-source_selection_block"] {
-    background: transparent !important;
-    border: 1px solid #334155 !important;
-    border-radius: 14px !important;
-    padding: 16px 20px !important;
+    background: #FFFFFF !important;
+    border: 2px solid #E2E8F0 !important;
+    border-radius: 16px !important;
+    padding: 20px 24px !important;
     box-sizing: border-box !important;
-    margin-top: 6px !important;
-    margin-bottom: 16px !important;
+    margin-top: 12px !important;
+    margin-bottom: 20px !important;
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08), 0 1px 3px rgba(0, 0, 0, 0.04) !important;
 }
 div.st-key-source_selection_block .dq-section-title {
-    margin-bottom: 10px !important;
+    font-size: 17px !important;
+    font-weight: 700 !important;
+    color: #0F172A !important;
+    margin-bottom: 16px !important;
+    letter-spacing: -0.01em !important;
 }
 div.st-key-source_selection_block div[data-baseweb="select"] > div {
     background: #FFFFFF !important;
-    border: 1px solid #475569 !important;
-    border-radius: 10px !important;
-    min-height: 42px !important;
-    height: 42px !important;
-    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.02) !important;
-    transition: all 0.15s ease !important;
+    border: 2px solid #CBD5E1 !important;
+    border-radius: 12px !important;
+    min-height: 52px !important;
+    height: 52px !important;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04) !important;
+    transition: all 0.2s ease !important;
 }
 div.st-key-source_selection_block div[data-baseweb="select"]:hover > div {
-    border-color: #14B8A6 !important;
+    border-color: #0F766E !important;
+    box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.10) !important;
+    background: #F8FAFC !important;
+}
+div.st-key-source_selection_block div[data-baseweb="select"] > div > div {
+    background: #FFFFFF !important;
 }
 div.st-key-source_selection_block label p {
     font-size: 13px !important;
     font-weight: 600 !important;
-    color: #334155 !important;
-    margin-bottom: 4px !important;
+    color: #475569 !important;
+    margin-bottom: 6px !important;
 }
 
 /* Source Table Information Strip */

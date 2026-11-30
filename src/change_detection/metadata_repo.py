@@ -485,28 +485,83 @@ def replace_pending_changes(
 
 
 def mark_changes_applied(
-    conn: Any, database: str, workspace_table: str, applied_at: datetime
+    conn: Any,
+    database: str,
+    workspace_table: str,
+    applied_at: datetime,
+    pending_ids: Optional[List[str]] = None,
 ) -> None:
-    """Mark all pending detection events for the applied workspace as historical APPLIED."""
+    """Mark selected pending events as APPLIED and remove only those queue rows.
+
+    When ``pending_ids`` is omitted, retain the historical apply-all behavior.
+    """
     q_chg = _quote_table(database, TABLE_SYNC_CHANGES)
     q_pending = _quote_table(database, TABLE_SYNC_PENDING)
-    conn.execute(text(f"""UPDATE {q_chg} SET application_status = 'APPLIED',
-        applied_at = :applied, apply_error = NULL
-        WHERE workspace_table = :ws AND application_status IN ('PENDING', 'APPLY_FAILED')"""),
-        {"applied": applied_at, "ws": workspace_table})
-    conn.execute(text(f"DELETE FROM {q_pending} WHERE workspace_table = :ws"), {"ws": workspace_table})
+    params: Dict[str, Any] = {"applied": applied_at, "ws": workspace_table}
+    selection = ""
+    if pending_ids is not None:
+        if not pending_ids:
+            return
+        placeholders = []
+        for index, pending_id in enumerate(pending_ids):
+            name = f"pending_{index}"
+            placeholders.append(f":{name}")
+            params[name] = pending_id
+        selection = f" AND p.pending_id IN ({', '.join(placeholders)})"
+
+    conn.execute(text(f"""UPDATE {q_chg} AS c
+        JOIN {q_pending} AS p
+          ON p.workspace_table = c.workspace_table AND p.record_pk = c.record_pk
+        SET c.application_status = 'APPLIED', c.applied_at = :applied,
+            c.apply_error = NULL
+        WHERE c.workspace_table = :ws
+          AND c.application_status IN ('PENDING', 'APPLY_FAILED'){selection}"""), params)
+    if pending_ids is None:
+        conn.execute(text(f"DELETE FROM {q_pending} WHERE workspace_table = :ws"), {"ws": workspace_table})
+    else:
+        delete_params = {"ws": workspace_table}
+        placeholders = []
+        for index, pending_id in enumerate(pending_ids):
+            name = f"pending_{index}"
+            placeholders.append(f":{name}")
+            delete_params[name] = pending_id
+        conn.execute(text(f"""DELETE FROM {q_pending}
+            WHERE workspace_table = :ws AND pending_id IN ({', '.join(placeholders)})"""), delete_params)
 
 
 def record_apply_failure(
-    engine: Engine, database: str, workspace_table: str, error: str
+    engine: Engine,
+    database: str,
+    workspace_table: str,
+    error: str,
+    pending_ids: Optional[List[str]] = None,
 ) -> None:
     """Attach the latest failed apply diagnostic without clearing active pending rows."""
     ensure_metadata_tables(engine, database)
     q_chg = _quote_table(database, TABLE_SYNC_CHANGES)
+    q_pending = _quote_table(database, TABLE_SYNC_PENDING)
+    params: Dict[str, Any] = {"err": error[:4000], "ws": workspace_table}
+    selection = ""
+    if pending_ids is not None:
+        if not pending_ids:
+            return
+        placeholders = []
+        for index, pending_id in enumerate(pending_ids):
+            name = f"pending_{index}"
+            placeholders.append(f":{name}")
+            params[name] = pending_id
+        selection = f" AND p.pending_id IN ({', '.join(placeholders)})"
     with engine.connect() as conn:
-        conn.execute(text(f"""UPDATE {q_chg} SET application_status = 'APPLY_FAILED', apply_error = :err
-            WHERE workspace_table = :ws AND application_status IN ('PENDING', 'APPLY_FAILED')"""),
-            {"err": error[:4000], "ws": workspace_table})
+        if pending_ids is None:
+            conn.execute(text(f"""UPDATE {q_chg} SET application_status = 'APPLY_FAILED', apply_error = :err
+                WHERE workspace_table = :ws AND application_status IN ('PENDING', 'APPLY_FAILED')"""), params)
+        else:
+            conn.execute(text(f"""UPDATE {q_chg} AS c
+                JOIN {q_pending} AS p
+                  ON p.workspace_table = c.workspace_table AND p.record_pk = c.record_pk
+                SET c.application_status = 'APPLY_FAILED', c.apply_error = :err
+                WHERE c.workspace_table = :ws
+                  AND c.application_status IN ('PENDING', 'APPLY_FAILED'){selection}"""), params)
         conn.commit()
 
 

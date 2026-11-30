@@ -458,9 +458,14 @@ class SourceChangeDetectionService:
 
     @classmethod
     def apply_pending_changes(
-        cls, engine: Engine, database: str, source_table: str, workspace_table: str
+        cls,
+        engine: Engine,
+        database: str,
+        source_table: str,
+        workspace_table: str,
+        selected_change_ids: Optional[List[str]] = None,
     ) -> Tuple[bool, str, int]:
-        """Apply the explicitly approved source delta to a workspace atomically."""
+        """Apply all or selected explicitly approved pending rows atomically."""
         if not workspace_table or workspace_table.count(CLEANING_SUFFIX) != 1:
             return False, "Refusing to apply changes to a non-workspace table.", 0
         config = get_sync_config(engine, database, workspace_table)
@@ -534,24 +539,37 @@ class SourceChangeDetectionService:
             with engine.connect() as conn:
                 trans = conn.begin()
                 try:
-                    pending_rows = conn.execute(text(f"""SELECT change_type, record_pk,
+                    pending_params: Dict[str, Any] = {"ws": workspace_table}
+                    selection = ""
+                    if selected_change_ids is not None:
+                        if not selected_change_ids:
+                            trans.rollback()
+                            return False, "Select at least one pending change to approve.", 0
+                        id_params = []
+                        for index, change_id in enumerate(selected_change_ids):
+                            name = f"change_{index}"
+                            id_params.append(f":{name}")
+                            pending_params[name] = change_id
+                        selection = f" AND pending_id IN ({', '.join(id_params)})"
+                    pending_rows = conn.execute(text(f"""SELECT pending_id, change_type, record_pk,
                         old_values, new_values, changed_columns, first_detected_at,
                         last_detected_at, detection_batch_ids FROM {pending_q}
-                        WHERE workspace_table = :ws FOR UPDATE"""),
-                        {"ws": workspace_table}).fetchall()
+                        WHERE workspace_table = :ws{selection} FOR UPDATE"""),
+                        pending_params).fetchall()
                     pending = [{
-                        "change_type": row[0],
-                        "record_pk": json.loads(row[1]) if row[1] else {},
-                        "old_values": json.loads(row[2]) if row[2] else None,
-                        "new_values": json.loads(row[3]) if row[3] else None,
-                        "changed_columns": json.loads(row[4]) if row[4] else [],
-                        "first_detected_at": row[5],
-                        "last_detected_at": row[6],
-                        "detection_batch_ids": json.loads(row[7]) if row[7] else [],
+                        "change_id": row[0],
+                        "change_type": row[1],
+                        "record_pk": json.loads(row[2]) if row[2] else {},
+                        "old_values": json.loads(row[3]) if row[3] else None,
+                        "new_values": json.loads(row[4]) if row[4] else None,
+                        "changed_columns": json.loads(row[5]) if row[5] else [],
+                        "first_detected_at": row[6],
+                        "last_detected_at": row[7],
+                        "detection_batch_ids": json.loads(row[8]) if row[8] else [],
                     } for row in pending_rows]
                     if not pending:
                         trans.commit()
-                        return True, "There are no pending source changes to apply.", 0
+                        return True, "The selected changes are no longer pending.", 0
                     for change in pending:
                         where, pk_params = _predicate(change["record_pk"])
                         kind = change["change_type"]
@@ -572,7 +590,13 @@ class SourceChangeDetectionService:
                     # Pending rows and all detected event history transition in
                     # the same transaction as the workspace and approved baseline.
                     applied_at = datetime.now()
-                    mark_changes_applied(conn, database, workspace_table, applied_at)
+                    mark_changes_applied(
+                        conn,
+                        database,
+                        workspace_table,
+                        applied_at,
+                        pending_ids=[change["change_id"] for change in pending],
+                    )
                     conn.execute(text(f"""UPDATE {config_q} SET last_successful_sync = :applied,
                         last_sync_status = :status, updated_at = :applied
                         WHERE workspace_table = :ws"""), {
@@ -584,9 +608,15 @@ class SourceChangeDetectionService:
                 except Exception:
                     trans.rollback()
                     raise
-            return True, f"Applied {len(pending)} pending source changes to the Cleaning Workspace.", len(pending)
+            return True, f"Applied {len(pending)} selected source changes to the Cleaning Workspace.", len(pending)
         except Exception as exc:
-            record_apply_failure(engine, database, workspace_table, str(exc))
+            record_apply_failure(
+                engine,
+                database,
+                workspace_table,
+                str(exc),
+                pending_ids=selected_change_ids,
+            )
             logger.exception("Failed to apply pending source changes to '%s'.", workspace_table)
             return False, f"Changes were not applied; pending items were retained. {exc}", 0
 

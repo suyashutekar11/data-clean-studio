@@ -254,6 +254,16 @@ def get_schema_inspection_css() -> str:
         font-family: 'Inter', -apple-system, sans-serif;
     }
 
+    /* Framed panel containing the inspection tabs and both tab contents. */
+    .st-key-schema_inspection_panel {
+        background: rgba(255, 255, 255, 0.12) !important;
+        border: 1px solid rgba(148, 163, 184, 0.55) !important;
+        border-radius: 14px !important;
+        padding: 8px 16px 16px !important;
+        box-shadow: 0 8px 24px rgba(15, 23, 42, 0.05) !important;
+        box-sizing: border-box !important;
+    }
+
     [data-theme="dark"] .schema-header-icon-box,
     .dark-theme .schema-header-icon-box {
         background: rgba(13, 148, 136, 0.18);
@@ -263,6 +273,12 @@ def get_schema_inspection_css() -> str:
     [data-theme="dark"] .schema-header-title,
     .dark-theme .schema-header-title {
         color: #F8FAFC;
+    }
+
+    [data-theme="dark"] .st-key-schema_inspection_panel,
+    .dark-theme .st-key-schema_inspection_panel {
+        background: rgba(15, 23, 42, 0.18) !important;
+        border-color: rgba(148, 163, 184, 0.38) !important;
     }
 
     /* Modern Rounded Tabs */
@@ -590,12 +606,13 @@ def get_schema_inspection_css() -> str:
     }
 
     .schema-table thead {
-        background: #D8F5F3;
+        background: #D2ECEA;
         border-bottom: 1.5px solid #CCFBF1;
     }
 
     .schema-table th {
         padding: 12px 18px;
+        border-right: 1px solid #C7D9E2;
         text-align: left;
         font-size: 12.5px;
         font-weight: 700;
@@ -624,8 +641,14 @@ def get_schema_inspection_css() -> str:
     .schema-table td {
         padding: 12px 18px;
         border-bottom: 1px solid #E2E8F0;
+        border-right: 1px solid #CBD5E1;
         vertical-align: middle;
         font-size: 13px;
+    }
+
+    .schema-table th:last-child,
+    .schema-table td:last-child {
+        border-right: none;
     }
 
     .schema-table tbody tr:last-child td {
@@ -666,6 +689,7 @@ def get_schema_inspection_css() -> str:
     [data-theme="dark"] .schema-table td,
     .dark-theme .schema-table td {
         border-bottom-color: #1E293B;
+        border-right-color: #1E293B;
     }
 
     [data-theme="dark"] .schema-table tbody tr:nth-child(odd),

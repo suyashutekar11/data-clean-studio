@@ -207,6 +207,18 @@ def _render_sync_notice() -> None:
         st.error(message)
 
 
+def _render_apply_notice() -> None:
+    """Render the one-time acknowledgement produced by a selective apply."""
+    notice = st.session_state.pop("latest_apply_notice", None)
+    if not notice:
+        return
+    level, message = notice
+    if level == "success":
+        st.toast(message, icon=":material/check_circle:", duration=2)
+    else:
+        st.toast(message, icon=":material/error:", duration=2)
+
+
 def render_source_sync_view(
     engine: Engine,
     db_name: str,
@@ -315,32 +327,13 @@ def render_source_sync_view(
         )
 
     if pending_changes:
-        approval_fingerprint = hashlib.sha1(
-            json.dumps(pending_changes, sort_keys=True, default=str).encode("utf-8")
-        ).hexdigest()[:12]
-        st.caption("Review the outstanding source delta before applying it to this isolated Cleaning Workspace.")
-        approved = st.checkbox(
-            "I reviewed these pending changes and approve applying them to the Cleaning Workspace.",
-            key=f"src_sync_apply_approval_{approval_fingerprint}",
+        st.caption(
+            "Filter the cumulative delta, select the records to approve, then push only those records to the Cleaning Workspace."
         )
-        if st.button(
-            "Apply Approved Changes to Workspace",
-            type="primary",
-            key="src_sync_btn_apply_pending",
-            disabled=not approved,
-        ):
-            with st.spinner("Applying approved changes to the Cleaning Workspace..."):
-                ok, message, _ = SourceChangeDetectionService.apply_pending_changes(
-                    engine, db_name, tbl_name, working_tbl
-                )
-            if ok:
-                st.success(message)
-                pending_changes = get_pending_changes(engine, db_name, working_tbl)
-            else:
-                st.error(message)
 
     # 5. Render a one-time callback notice; the button itself remains stateless.
     _render_sync_notice()
+    _render_apply_notice()
 
     # 6. Latest Results Summary
     latest_result = st.session_state.get("latest_sync_result")
@@ -466,19 +459,95 @@ def render_source_sync_view(
 
     if pending_changes:
         with st.expander("Review cumulative pending details", expanded=False):
+            pending_fingerprint = hashlib.sha1(
+                json.dumps(pending_changes, sort_keys=True, default=str).encode("utf-8")
+            ).hexdigest()[:12]
+            filter_col, search_col = st.columns([1, 2])
+            with filter_col:
+                type_filter = st.selectbox(
+                    "Change type",
+                    ["All", ChangeType.INSERT.value, ChangeType.UPDATE.value, ChangeType.DELETE.value],
+                    key=f"src_sync_pending_type_{pending_fingerprint}",
+                )
+            with search_col:
+                pending_search = st.text_input(
+                    "Filter by primary key or changed column",
+                    key=f"src_sync_pending_search_{pending_fingerprint}",
+                    placeholder="Search primary-key values or column names",
+                ).strip().casefold()
+
             pending_rows = []
             for item in pending_changes:
+                pk_text = json.dumps(item["record_pk"], default=str, sort_keys=True)
+                columns_text = ", ".join(item["changed_columns"]) or "-"
+                if type_filter != "All" and item["change_type"] != type_filter:
+                    continue
+                searchable = f"{pk_text} {columns_text}".casefold()
+                if pending_search and pending_search not in searchable:
+                    continue
                 pending_rows.append({
+                    "Approve": False,
+                    "Change ID": item["change_id"],
                     "Type": item["change_type"],
-                    "Primary Key": json.dumps(item["record_pk"], default=str),
-                    "Changed Columns": ", ".join(item["changed_columns"]) or "-",
+                    "Primary Key": pk_text,
+                    "Changed Columns": columns_text,
                     "Approved Baseline Values": json.dumps(item["old_values"], default=str),
                     "Latest Source Values": json.dumps(item["new_values"], default=str),
                     "First Detected": str(item["first_detected_at"]),
                     "Last Detected": str(item["last_detected_at"]),
                     "Detection Batches": ", ".join(item["detection_batch_ids"]),
                 })
-            render_data_table(pd.DataFrame(pending_rows), max_rows=50, total_rows=len(pending_rows))
+
+            if pending_rows:
+                pending_df = pd.DataFrame(pending_rows)
+                search_fingerprint = hashlib.sha1(pending_search.encode("utf-8")).hexdigest()[:8]
+                editor_key = (
+                    f"src_sync_pending_editor_{pending_fingerprint}_"
+                    f"{type_filter}_{search_fingerprint}"
+                )
+                edited_pending = st.data_editor(
+                    pending_df,
+                    key=editor_key,
+                    hide_index=True,
+                    use_container_width=True,
+                    disabled=[column for column in pending_df.columns if column != "Approve"],
+                    column_config={
+                        "Approve": st.column_config.CheckboxColumn(
+                            "Approve", help="Select this specific change for synchronization."
+                        ),
+                        "Change ID": st.column_config.TextColumn("Change ID", width="small"),
+                    },
+                )
+                selected_ids = edited_pending.loc[
+                    edited_pending["Approve"].fillna(False), "Change ID"
+                ].astype(str).tolist()
+                st.caption(f"{len(selected_ids)} of {len(pending_rows)} visible changes selected.")
+                if st.button(
+                    f"Approve and push {len(selected_ids)} selected change(s) to Cleaning Workspace",
+                    type="primary",
+                    key=f"src_sync_btn_apply_selected_{pending_fingerprint}",
+                    disabled=not selected_ids,
+                ):
+                    with st.spinner("Applying selected changes to the Cleaning Workspace..."):
+                        ok, message, applied_count = SourceChangeDetectionService.apply_pending_changes(
+                            engine,
+                            db_name,
+                            tbl_name,
+                            working_tbl,
+                            selected_change_ids=selected_ids,
+                        )
+                    if ok:
+                        record_label = "record" if applied_count == 1 else "records"
+                        st.session_state["latest_apply_notice"] = (
+                            "success",
+                            f"{applied_count} {record_label} pushed to the Cleaning Workspace successfully.",
+                        )
+                        st.rerun()
+                    else:
+                        st.session_state["latest_apply_notice"] = ("error", message)
+                        st.rerun()
+            else:
+                st.info("No pending changes match these filters.")
 
     # 8. Synchronization Audit History Table
     render_section_header("Synchronization audit history")

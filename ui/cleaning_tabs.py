@@ -255,7 +255,7 @@ def get_cleaning_tabs_css() -> str:
         min-width: 0 !important;
     }}
 
-    /* Modern, balanced rounded white cards for each tab */
+    /* Professional white cards with borders and curved edges */
     div.st-key-_ws_sub_radio > div[data-testid="stRadio"] label,
     div.st-key-_ws_sub_radio div[role="radiogroup"] > label,
     div.st-key-_ws_sub_radio label[data-baseweb="radio"] {{
@@ -268,34 +268,34 @@ def get_cleaning_tabs_css() -> str:
         min-width: 0 !important;
         min-height: 0 !important;
         height: 100% !important;
-        padding: 10px 12px !important;
-        border-radius: 10px !important;
+        padding: 14px 16px !important;
+        border-radius: 12px !important;
         border: 1px solid #E2E8F0 !important;
         background: #FFFFFF !important;
         color: #0F172A !important;
         cursor: pointer !important;
-        transition: border-color 0.18s ease, background-color 0.18s ease, box-shadow 0.18s ease, transform 0.18s ease !important;
+        transition: all 0.2s ease !important;
         user-select: none !important;
-        box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04), 0 1px 2px rgba(15, 23, 42, 0.02) !important;
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04), 0 1px 2px rgba(0, 0, 0, 0.02) !important;
         box-sizing: border-box !important;
         margin: 0 !important;
-        gap: 10px !important;
+        gap: 12px !important;
         overflow: visible !important;
     }}
 
     /* Hover state for inactive tabs */
     div.st-key-_ws_sub_radio div[role="radiogroup"] > label:hover,
     div.st-key-_ws_sub_radio label[data-baseweb="radio"]:hover {{
-        background: #FAFCFC !important;
+        background: #F8FAFC !important;
         border-color: #0F766E !important;
-        transform: translateY(-1px) !important;
-        box-shadow: 0 4px 12px rgba(15, 23, 42, 0.06), 0 1px 3px rgba(15, 118, 110, 0.08) !important;
+        transform: translateY(-2px) !important;
+        box-shadow: 0 4px 12px rgba(15, 118, 110, 0.08), 0 2px 4px rgba(0, 0, 0, 0.04) !important;
     }}
 
-    /* Active selected tab: 1.5px teal border, light teal tint */
+    /* Active selected tab: teal border and tint */
     div.st-key-_ws_sub_radio div[role="radiogroup"] > label:has(input[type="radio"]:checked),
     div.st-key-_ws_sub_radio label[data-baseweb="radio"]:has(input[type="radio"]:checked) {{
-        border: 1.5px solid #0F766E !important;
+        border: 2px solid #0F766E !important;
         background: #F0FDFA !important;
         box-shadow: 0 2px 8px rgba(15, 118, 110, 0.12) !important;
     }}
@@ -361,13 +361,13 @@ def get_cleaning_tabs_css() -> str:
         background-repeat: no-repeat !important;
         background-position: center !important;
         background-size: 18px 18px !important;
-        background-color: #F0FDFA !important;
-        border: 1px solid rgba(15, 118, 110, 0.18) !important;
+        background-color: #F8FAFC !important;
+        border: 1px solid #E2E8F0 !important;
         margin: 0 !important;
         transition: all 180ms ease !important;
     }}
 
-    /* Selected tab icon container becomes filled brand teal */
+    /* Selected tab icon container — filled brand teal */
     div.st-key-_ws_sub_radio div[role="radiogroup"] > label:has(input[type="radio"]:checked)::before,
     div.st-key-_ws_sub_radio label[data-baseweb="radio"]:has(input[type="radio"]:checked)::before {{
         background-color: #0F766E !important;

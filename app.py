@@ -561,6 +561,59 @@ def inject_global_css(palette: str = "dark") -> None:
 
     {bg_rule}
 
+    /* Cleaning Workspace uses the existing app artwork as its page canvas.
+       Keep content wrappers clear so the image remains visible between cards. */
+    /* Streamlit paints the white page panel on stMainBlockContainer itself.
+       Clear that panel only when the Cleaning Workspace radio option is active. */
+    /* Clear all Streamlit page wrapper layers while Cleaning Workspace is selected. */
+    [data-testid="stAppViewContainer"]:has(div.st-key-_main_nav_radio label:nth-of-type(2) input[type="radio"]:checked) [data-testid="stMain"],
+    [data-testid="stAppViewContainer"]:has(div.st-key-_main_nav_radio label:nth-of-type(2) input[type="radio"]:checked) [data-testid="stMainBlockContainer"],
+    [data-testid="stAppViewContainer"]:has(div.st-key-_main_nav_radio label:nth-of-type(2) input[type="radio"]:checked) .main,
+    [data-testid="stAppViewContainer"]:has(div.st-key-_main_nav_radio label:nth-of-type(2) input[type="radio"]:checked) .main .block-container,
+    [data-testid="stAppViewContainer"]:has(div.st-key-_main_nav_radio label:nth-of-type(2) input[type="radio"]:checked) [data-testid="stMainBlockContainer"] > div {{
+        background: transparent !important;
+        background-color: transparent !important;
+        background-image: none !important;
+        box-shadow: none !important;
+        border: none !important;
+        border-radius: 0 !important;
+    }}
+    div.st-key-source_selection_block,
+    div.st-key-ws_view_inactive_container {{
+        background: #FFFFFF !important;
+        border: 2px solid #E2E8F0 !important;
+        border-radius: 16px !important;
+        padding: 20px 24px !important;
+        margin: 12px 0 20px !important;
+        box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08), 0 1px 3px rgba(0, 0, 0, 0.04) !important;
+        backdrop-filter: none !important;
+    }}
+    div.st-key-source_ws_active_card,
+    div.st-key-source_ws_inactive_card {{
+        background: var(--dq-surface) !important;
+        border: 1px solid var(--dq-border) !important;
+        border-radius: 14px !important;
+        padding: 16px 18px !important;
+        margin: 8px 0 18px !important;
+        box-shadow: var(--dq-shadow) !important;
+    }}
+    [data-testid="stAppViewContainer"]:has(div.st-key-_main_nav_radio label:nth-of-type(2) input[type="radio"]:checked) [data-testid="stMainBlockContainer"] {{
+        max-width: 1440px !important;
+        padding-top: 1.25rem !important;
+        padding-bottom: 3rem !important;
+    }}
+    @media (max-width: 768px) {{
+        div.st-key-source_selection_block,
+        div.st-key-ws_view_inactive_container {{
+            padding: 14px !important;
+            border-radius: 12px !important;
+        }}
+        div.st-key-source_ws_active_card,
+        div.st-key-source_ws_inactive_card {{
+            padding: 14px !important;
+        }}
+    }}
+
     .main {{
         background: transparent !important;
         min-height: 100vh;
@@ -1124,6 +1177,44 @@ def inject_global_css(palette: str = "dark") -> None:
         font-size: 14px;
         color: var(--dq-text-secondary);
         margin-top: 2px;
+    }}
+
+    /* Keep state and action areas legible over the image canvas. */
+    div.st-key-source_ws_active_card,
+    div.st-key-source_ws_inactive_card,
+    div.st-key-ws_view_inactive_container {{
+        background: var(--dq-surface) !important;
+        border: 1px solid var(--dq-border) !important;
+        border-radius: 14px !important;
+        padding: 16px 18px !important;
+        margin: 8px 0 18px !important;
+        box-shadow: var(--dq-shadow) !important;
+    }}
+    .ws-active-inner {{
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        min-height: 52px;
+        flex-wrap: wrap;
+    }}
+    .ws-id-pill {{
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        max-width: 100%;
+        padding: 8px 12px;
+        border: 1px solid var(--dq-border);
+        border-radius: 9px;
+        background: var(--dq-bg-soft);
+        color: var(--dq-text-primary);
+        overflow-wrap: anywhere;
+    }}
+    .ws-status-box {{
+        display: inline-flex;
+        align-items: center;
+        gap: 9px;
+        min-height: 34px;
     }}
 
     .app-top-meta {{
@@ -3248,12 +3339,14 @@ def _on_profile_dialog_dismiss():
 @st.dialog(
     "Data Quality Profile", width="large", on_dismiss=_on_profile_dialog_dismiss
 )
-def render_data_profile_dialog(engine, db_name: str, tbl_name: str):
+@st.dialog("Data Quality Profile", width="large")
+def render_data_profile_dialog(db_name: str, tbl_name: str):
     """
     Renders the Data Profiling view inside an interactive floating window / modal dialog.
     Allows toggling between Source Table and Workspace profiles, refreshing metrics,
     reviewing Health Index, column breakdowns, findings with CSV export, and missingness charts.
     """
+    engine = st.session_state.engine
     st.markdown(f"<style>\n{get_data_quality_profile_css()}\n</style>", unsafe_allow_html=True)
 
     working_tbl = st.session_state.get("working_table_name")
@@ -4085,19 +4178,45 @@ else:
             <style>
             div.st-key-source_selection_block,
             div[class*="st-key-source_selection_block"] {
-                background: transparent !important;
-                border: 1px solid #334155 !important;
-                border-radius: 14px !important;
-                padding: 16px 20px !important;
+                background: #FFFFFF !important;
+                border: 2px solid #E2E8F0 !important;
+                border-radius: 16px !important;
+                padding: 20px 24px !important;
                 box-sizing: border-box !important;
-                margin-top: 6px !important;
-                margin-bottom: 16px !important;
+                margin-top: 12px !important;
+                margin-bottom: 20px !important;
+                box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08), 0 1px 3px rgba(0, 0, 0, 0.04) !important;
+                backdrop-filter: none !important;
             }
             div.st-key-source_selection_block .dq-section-title {
-                margin-bottom: 10px !important;
+                font-size: 17px !important;
+                font-weight: 700 !important;
+                color: #0F172A !important;
+                margin-bottom: 16px !important;
+                letter-spacing: -0.01em !important;
             }
             div.st-key-source_selection_block div[data-baseweb="select"] > div {
-                border: 1px solid #475569 !important;
+                background: #FFFFFF !important;
+                border: 2px solid #CBD5E1 !important;
+                border-radius: 12px !important;
+                min-height: 52px !important;
+                height: 52px !important;
+                box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04) !important;
+                transition: all 0.2s ease !important;
+            }
+            div.st-key-source_selection_block div[data-baseweb="select"]:hover > div {
+                border-color: #0F766E !important;
+                box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.10) !important;
+                background: #F8FAFC !important;
+            }
+            div.st-key-source_selection_block div[data-baseweb="select"] > div > div {
+                background: #FFFFFF !important;
+            }
+            div.st-key-source_selection_block label p {
+                font-size: 13px !important;
+                font-weight: 600 !important;
+                color: #475569 !important;
+                margin-bottom: 6px !important;
             }
             </style>
             """,
@@ -4368,7 +4487,7 @@ else:
                 # ---------------------------------------------
                 render_schema_inspection_header()
 
-                with st.container(border=True):
+                with st.container(border=True, key="schema_inspection_panel"):
                     tab_schema, tab_preview = st.tabs(
                         ["Schema & Structure", "Live Data Preview"]
                     )
@@ -4392,6 +4511,30 @@ else:
             # VIEW: Cleaning Workspace
             # =================================================
             elif active_view == "Cleaning Workspace":
+                # Remove the white page panel so the background image shows through
+                # Background image lives on stAppViewContainer (set via set_background()).
+                # We only make the inner block-container and its children transparent.
+                st.markdown(
+                    """
+                    <style>
+                    /* Make Streamlit's white content panel transparent so background image shows through */
+                    [data-testid="stMainBlockContainer"],
+                    [data-testid="stMain"],
+                    .main,
+                    .main .block-container,
+                    section[data-testid="stMainBlockContainer"],
+                    [data-testid="stMainBlockContainer"] > [data-testid="stVerticalBlock"] {
+                        background: transparent !important;
+                        background-color: transparent !important;
+                        background-image: none !important;
+                        box-shadow: none !important;
+                        border: none !important;
+                        border-radius: 0 !important;
+                    }
+                    </style>
+                    """,
+                    unsafe_allow_html=True,
+                )
                 if not st.session_state.working_table_name:
                     st.markdown(
                         '<div class="dq-section-title" style="margin-top: 1rem; margin-bottom: 8px;">Cleaning Workspace</div>',
@@ -9165,7 +9308,7 @@ else:
 
             # ── Floating Window (Modal Dialog): Data Profile ────────────────
             if st.session_state.get("show_profile_dialog"):
-                render_data_profile_dialog(engine, db_name, tbl_name)
+                render_data_profile_dialog(db_name, tbl_name)
 
             # ── Floating Window (Modal Dialog): Teardown Workspace ─────────
             if st.session_state.get("show_teardown_dialog") and st.session_state.get("working_table_name"):
