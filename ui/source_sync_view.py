@@ -15,7 +15,8 @@ from __future__ import annotations
 import html
 import hashlib
 import json
-from datetime import datetime
+import logging
+from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional
 import pandas as pd
 import streamlit as st
@@ -29,6 +30,7 @@ from src.change_detection.metadata_repo import (
     get_sync_config,
     get_sync_history,
     get_pending_changes,
+    update_monitoring_settings,
 )
 from src.change_detection.pk_detector import detect_primary_key
 from ui.components import (
@@ -39,6 +41,9 @@ from ui.components import (
     render_metric_card,
     render_section_header,
 )
+
+MONITORING_INTERVAL_OPTIONS = (30, 60, 120, 300, 600)
+logger = logging.getLogger(__name__)
 
 
 def get_source_sync_css() -> str:
@@ -219,6 +224,197 @@ def _render_apply_notice() -> None:
         st.toast(message, icon=":material/error:", duration=2)
 
 
+def _set_visible_pending_selection(
+    visible_change_ids: List[str],
+    selection_state_key: str,
+    editor_state_key: str,
+    select_all_key: str,
+) -> None:
+    """Select or clear the currently filtered pending rows."""
+    selected_ids = set(st.session_state.get(selection_state_key, []))
+    if st.session_state.get(select_all_key, False):
+        selected_ids.update(visible_change_ids)
+    else:
+        selected_ids.difference_update(visible_change_ids)
+    st.session_state[selection_state_key] = list(selected_ids)
+    # Rebuild the editor from the updated selection on the next script run.
+    st.session_state.pop(editor_state_key, None)
+
+
+def _save_monitoring_settings(
+    engine: Engine,
+    database: str,
+    workspace_table: str,
+    enabled_key: str,
+    interval_key: str,
+    error_key: str,
+) -> None:
+    """Persist monitoring controls for the active workspace."""
+    try:
+        update_monitoring_settings(
+            engine,
+            database,
+            workspace_table,
+            bool(st.session_state.get(enabled_key, False)),
+            int(st.session_state.get(interval_key, 60)),
+        )
+        st.session_state.pop(error_key, None)
+    except Exception as exc:
+        logger.exception("Could not save source monitoring settings for '%s'.", workspace_table)
+        st.session_state[error_key] = f"Could not save monitoring settings: {exc}"
+
+
+def _render_monitoring_status(config: Any, local_error: Optional[str] = None) -> None:
+    """Render monitoring status and the last automatic detection summary."""
+    enabled = bool(config and config.monitoring_enabled)
+    last_check = config.last_monitoring_at if config else None
+    interval = max(30, int(config.monitoring_interval_seconds or 60)) if config else 60
+    next_check = last_check + timedelta(seconds=interval) if last_check else None
+    last_check_label = (
+        last_check.strftime("%Y-%m-%d %H:%M:%S") if last_check else "Not run yet"
+    )
+    next_check_label = (
+        next_check.strftime("%Y-%m-%d %H:%M:%S")
+        if enabled and next_check
+        else "Due on the next monitoring cycle"
+        if enabled
+        else "Monitoring is disabled"
+    )
+
+    status_col, last_col, next_col = st.columns(3)
+    with status_col:
+        st.metric("Monitoring status", "Active" if enabled else "Inactive")
+    with last_col:
+        st.metric("Last automatic check", last_check_label)
+    with next_col:
+        st.metric("Next scheduled check", next_check_label)
+
+    if config and last_check:
+        summary = (
+            f"Last detection: {config.monitor_last_inserted_count} inserts, "
+            f"{config.monitor_last_updated_count} updates, "
+            f"{config.monitor_last_deleted_count} deletes."
+        )
+        st.caption(summary)
+    elif enabled:
+        st.caption("Monitoring will check the source on its next scheduled cycle.")
+
+    error = local_error or (config.monitor_last_error if config else None)
+    if error:
+        st.error(f"Automatic monitoring error: {error}")
+
+
+def _render_monitoring_panel(
+    engine: Engine,
+    database: str,
+    source_table: str,
+    workspace_table: str,
+    config: Any,
+) -> None:
+    """Render persisted monitoring controls and a session-scoped scheduled check."""
+    render_section_header("Automatic source monitoring")
+    key_suffix = hashlib.sha1(
+        f"{database}:{workspace_table}".encode("utf-8")
+    ).hexdigest()[:12]
+    enabled_key = f"src_sync_monitor_enabled_{key_suffix}"
+    interval_key = f"src_sync_monitor_interval_{key_suffix}"
+    error_key = f"src_sync_monitor_error_{key_suffix}"
+
+    with st.container(border=True):
+        if not config:
+            st.info("Run Source Synchronization once to initialize this workspace before enabling monitoring.")
+            _render_monitoring_status(None)
+            return
+
+        # The database is authoritative, so widget values rehydrate from the
+        # workspace configuration on every full app rerun.
+        st.session_state[enabled_key] = bool(config.monitoring_enabled)
+        interval_value = max(30, int(config.monitoring_interval_seconds or 60))
+        if interval_value not in MONITORING_INTERVAL_OPTIONS:
+            interval_value = min(
+                MONITORING_INTERVAL_OPTIONS,
+                key=lambda option: abs(option - interval_value),
+            )
+        st.session_state[interval_key] = interval_value
+
+        settings_col, interval_col = st.columns([1.5, 1])
+        with settings_col:
+            st.toggle(
+                "Enable automatic monitoring",
+                key=enabled_key,
+                help="Periodically detect source changes while this page is open. Changes still require manual approval.",
+                on_change=_save_monitoring_settings,
+                args=(engine, database, workspace_table, enabled_key, interval_key, error_key),
+            )
+        with interval_col:
+            st.selectbox(
+                "Monitoring interval",
+                options=MONITORING_INTERVAL_OPTIONS,
+                format_func=lambda seconds: (
+                    f"{seconds // 60} minute" if seconds == 60 else
+                    f"{seconds // 60} minutes" if seconds >= 60 else
+                    f"{seconds} seconds"
+                ),
+                key=interval_key,
+                disabled=not config.monitoring_enabled,
+                on_change=_save_monitoring_settings,
+                args=(engine, database, workspace_table, enabled_key, interval_key, error_key),
+            )
+
+        settings_error = st.session_state.get(error_key)
+        if settings_error:
+            st.error(settings_error)
+
+        if config.monitoring_enabled:
+            interval = max(30, int(config.monitoring_interval_seconds or 60))
+
+            @st.fragment(run_every=timedelta(seconds=interval))
+            def _scheduled_monitoring_status() -> None:
+                local_error = None
+                try:
+                    result = SourceChangeDetectionService.run_automatic_monitoring(
+                        engine, database, source_table, workspace_table
+                    )
+                    if result and result.status == SyncStatus.FAILED:
+                        local_error = result.error_message or "Source check failed."
+                    elif result and result.total_changes > 0:
+                        st.session_state["latest_sync_result"] = result
+                        st.session_state["latest_sync_notice"] = (
+                            "success",
+                            "Automatic source monitoring detected "
+                            f"{result.inserted_count} inserts, "
+                            f"{result.updated_count} updates, and "
+                            f"{result.deleted_count} deletes.",
+                        )
+                        st.session_state.pop(error_key, None)
+                        # The synchronization KPIs and cumulative pending table
+                        # render outside this fragment, so refresh the app after
+                        # saving the latest batch and its one-time notification.
+                        st.rerun(scope="app")
+                    elif result:
+                        st.session_state.pop(error_key, None)
+                except Exception as exc:
+                    local_error = str(exc)
+                    st.session_state[error_key] = local_error
+                    logger.exception(
+                        "Automatic source monitoring failed for '%s'.", workspace_table
+                    )
+
+                try:
+                    latest_config = get_sync_config(engine, database, workspace_table)
+                except Exception as exc:
+                    latest_config = config
+                    local_error = local_error or str(exc)
+                _render_monitoring_status(
+                    latest_config or config,
+                    local_error or st.session_state.get(error_key),
+                )
+
+            _scheduled_monitoring_status()
+        else:
+            _render_monitoring_status(config, st.session_state.get(error_key))
+
+
 def render_source_sync_view(
     engine: Engine,
     db_name: str,
@@ -306,6 +502,8 @@ def render_source_sync_view(
             or f"Table '{tbl_name}' does not have a unique primary key constraint.",
         )
         return
+
+    _render_monitoring_panel(engine, db_name, tbl_name, working_tbl, config)
 
     # 4. Action Toolbar: Run Manual Synchronization
     pending_changes = get_pending_changes(engine, db_name, working_tbl)
@@ -505,6 +703,48 @@ def render_source_sync_view(
                     f"src_sync_pending_editor_{pending_fingerprint}_"
                     f"{type_filter}_{search_fingerprint}"
                 )
+                visible_ids = pending_df["Change ID"].astype(str).tolist()
+                selection_state_key = (
+                    "src_sync_selected_ids_"
+                    + hashlib.sha1(working_tbl.encode("utf-8")).hexdigest()[:12]
+                )
+                active_ids = {str(item["change_id"]) for item in pending_changes}
+                selected_ids_state = set(st.session_state.get(selection_state_key, []))
+                selected_ids_state.intersection_update(active_ids)
+
+                # The editor stores only changes from its input dataframe. Fold
+                # those edits into our persistent selection before rendering the
+                # select-all checkbox so it reflects the visible row state.
+                editor_state = st.session_state.get(editor_key, {})
+                edited_rows = (
+                    editor_state.get("edited_rows", {})
+                    if isinstance(editor_state, dict)
+                    else {}
+                )
+                for row_index, change_id in enumerate(visible_ids):
+                    row_edits = edited_rows.get(row_index, edited_rows.get(str(row_index), {}))
+                    if "Approve" in row_edits:
+                        if row_edits["Approve"]:
+                            selected_ids_state.add(change_id)
+                        else:
+                            selected_ids_state.discard(change_id)
+
+                st.session_state[selection_state_key] = list(selected_ids_state)
+                pending_df["Approve"] = [change_id in selected_ids_state for change_id in visible_ids]
+                select_all_key = (
+                    f"src_sync_pending_select_all_{pending_fingerprint}_"
+                    f"{type_filter}_{search_fingerprint}"
+                )
+                st.session_state[select_all_key] = bool(visible_ids) and all(
+                    change_id in selected_ids_state for change_id in visible_ids
+                )
+                st.checkbox(
+                    "Select all",
+                    key=select_all_key,
+                    help="Select or clear all pending changes currently matching the filters.",
+                    on_change=_set_visible_pending_selection,
+                    args=(visible_ids, selection_state_key, editor_key, select_all_key),
+                )
                 edited_pending = st.data_editor(
                     pending_df,
                     key=editor_key,
@@ -521,6 +761,9 @@ def render_source_sync_view(
                 selected_ids = edited_pending.loc[
                     edited_pending["Approve"].fillna(False), "Change ID"
                 ].astype(str).tolist()
+                selected_ids_state.difference_update(visible_ids)
+                selected_ids_state.update(selected_ids)
+                st.session_state[selection_state_key] = list(selected_ids_state)
                 st.caption(f"{len(selected_ids)} of {len(pending_rows)} visible changes selected.")
                 if st.button(
                     f"Approve and push {len(selected_ids)} selected change(s) to Cleaning Workspace",
@@ -537,6 +780,11 @@ def render_source_sync_view(
                             selected_change_ids=selected_ids,
                         )
                     if ok:
+                        remaining_selected = set(
+                            st.session_state.get(selection_state_key, [])
+                        )
+                        remaining_selected.difference_update(selected_ids)
+                        st.session_state[selection_state_key] = list(remaining_selected)
                         record_label = "record" if applied_count == 1 else "records"
                         st.session_state["latest_apply_notice"] = (
                             "success",

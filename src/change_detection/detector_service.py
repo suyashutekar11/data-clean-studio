@@ -13,7 +13,8 @@ High-level orchestration service for Source Data Change Detection and Synchroniz
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
+import hashlib
 import json
 import logging
 from typing import Any, Dict, List, Optional, Tuple
@@ -55,6 +56,7 @@ from src.change_detection.metadata_repo import (
     record_apply_failure,
     record_batch_completion,
     record_batch_start,
+    record_monitoring_result,
     save_detected_changes,
     save_sync_config,
 )
@@ -230,8 +232,118 @@ class SourceChangeDetectionService:
             logger.error(err)
             return False, err, None
 
+    @staticmethod
+    def _acquire_synchronization_lock(
+        engine: Engine, source_db: str, workspace_table: str
+    ) -> Optional[Tuple[Any, str]]:
+        """Acquire a connection-scoped MySQL lock for one workspace sync run."""
+        digest = hashlib.sha256(f"{source_db}:{workspace_table}".encode("utf-8")).hexdigest()[:48]
+        lock_name = f"dataclean_sync_{digest}"
+        lock_conn = engine.connect()
+        try:
+            acquired = lock_conn.execute(
+                text("SELECT GET_LOCK(:lock_name, 0)"), {"lock_name": lock_name}
+            ).scalar()
+            lock_conn.commit()
+            if acquired != 1:
+                lock_conn.close()
+                return None
+            return lock_conn, lock_name
+        except Exception:
+            lock_conn.invalidate()
+            lock_conn.close()
+            raise
+
+    @staticmethod
+    def _release_synchronization_lock(lock: Optional[Tuple[Any, str]]) -> None:
+        """Release the MySQL lock, invalidating a broken pooled connection."""
+        if not lock:
+            return
+        lock_conn, lock_name = lock
+        try:
+            lock_conn.execute(
+                text("SELECT RELEASE_LOCK(:lock_name)"), {"lock_name": lock_name}
+            )
+            lock_conn.commit()
+        except Exception:
+            lock_conn.invalidate()
+            logger.exception("Could not release source synchronization lock '%s'.", lock_name)
+        finally:
+            lock_conn.close()
+
     @classmethod
     def run_synchronization(
+        cls,
+        engine: Engine,
+        source_db: str,
+        source_table: str,
+        workspace_table: str,
+    ) -> SyncBatchResult:
+        """Run manual detection while excluding concurrent checks for this workspace."""
+        lock = cls._acquire_synchronization_lock(engine, source_db, workspace_table)
+        if not lock:
+            now = datetime.now()
+            return SyncBatchResult(
+                batch_id=uuid.uuid4().hex[:16],
+                workspace_table=workspace_table,
+                source_db=source_db,
+                source_table=source_table,
+                status=SyncStatus.FAILED,
+                failed_count=1,
+                started_at=now,
+                completed_at=now,
+                error_message="A synchronization check is already running for this workspace. Try again shortly.",
+            )
+        try:
+            return cls._run_synchronization_unlocked(
+                engine, source_db, source_table, workspace_table
+            )
+        finally:
+            cls._release_synchronization_lock(lock)
+
+    @classmethod
+    def run_automatic_monitoring(
+        cls,
+        engine: Engine,
+        source_db: str,
+        source_table: str,
+        workspace_table: str,
+    ) -> Optional[SyncBatchResult]:
+        """Run detection only when enabled and due; never applies pending changes."""
+        lock = cls._acquire_synchronization_lock(engine, source_db, workspace_table)
+        if not lock:
+            return None
+        try:
+            config = get_sync_config(engine, source_db, workspace_table)
+            if not config:
+                raise RuntimeError("Monitoring configuration could not be loaded.")
+            if not config.monitoring_enabled:
+                return None
+
+            now = datetime.now()
+            interval = max(30, int(config.monitoring_interval_seconds or 60))
+            if config.last_monitoring_at and now < config.last_monitoring_at + timedelta(seconds=interval):
+                return None
+
+            result = cls._run_synchronization_unlocked(
+                engine, source_db, source_table, workspace_table
+            )
+            record_monitoring_result(
+                engine,
+                source_db,
+                workspace_table,
+                checked_at=result.completed_at or datetime.now(),
+                inserted_count=result.inserted_count,
+                updated_count=result.updated_count,
+                deleted_count=result.deleted_count,
+                error=result.error_message if result.status == SyncStatus.FAILED else None,
+            )
+            return result
+        finally:
+            cls._release_synchronization_lock(lock)
+
+    @classmethod
+    def _run_synchronization_unlocked(
         cls,
         engine: Engine,
         source_db: str,

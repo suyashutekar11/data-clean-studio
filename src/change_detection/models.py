@@ -141,5 +141,12 @@ class SyncConfig:
     last_successful_sync: Optional[datetime] = None
     last_sync_status: SyncStatus = SyncStatus.INITIALIZED
     sync_enabled: bool = True
+    monitoring_enabled: bool = False
+    monitoring_interval_seconds: int = 60
+    last_monitoring_at: Optional[datetime] = None
+    monitor_last_inserted_count: int = 0
+    monitor_last_updated_count: int = 0
+    monitor_last_deleted_count: int = 0
+    monitor_last_error: Optional[str] = None
     created_at: datetime = field(default_factory=datetime.now)
     updated_at: datetime = field(default_factory=datetime.now)

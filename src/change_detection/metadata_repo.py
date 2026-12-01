@@ -59,6 +59,13 @@ def ensure_metadata_tables(engine: Engine, database: str) -> None:
         `last_successful_sync` DATETIME NULL,
         `last_sync_status` VARCHAR(32) NOT NULL DEFAULT 'INITIALIZED',
         `sync_enabled` TINYINT NOT NULL DEFAULT 1,
+        `monitoring_enabled` TINYINT NOT NULL DEFAULT 0,
+        `monitoring_interval_seconds` INT NOT NULL DEFAULT 60,
+        `last_monitoring_at` DATETIME NULL,
+        `monitor_last_inserted_count` INT NOT NULL DEFAULT 0,
+        `monitor_last_updated_count` INT NOT NULL DEFAULT 0,
+        `monitor_last_deleted_count` INT NOT NULL DEFAULT 0,
+        `monitor_last_error` TEXT NULL,
         `created_at` DATETIME NOT NULL,
         `updated_at` DATETIME NOT NULL,
         INDEX `idx_ws_tbl` (`workspace_table`)
@@ -129,6 +136,18 @@ def ensure_metadata_tables(engine: Engine, database: str) -> None:
             # earlier versions, so add lifecycle columns and observed snapshot.
             cfg_columns = {c["name"] for c in inspect(engine).get_columns(TABLE_SYNC_CONFIG, schema=database)}
             chg_columns = {c["name"] for c in inspect(engine).get_columns(TABLE_SYNC_CHANGES, schema=database)}
+            cfg_migrations = {
+                "monitoring_enabled": "TINYINT NOT NULL DEFAULT 0",
+                "monitoring_interval_seconds": "INT NOT NULL DEFAULT 60",
+                "last_monitoring_at": "DATETIME NULL",
+                "monitor_last_inserted_count": "INT NOT NULL DEFAULT 0",
+                "monitor_last_updated_count": "INT NOT NULL DEFAULT 0",
+                "monitor_last_deleted_count": "INT NOT NULL DEFAULT 0",
+                "monitor_last_error": "TEXT NULL",
+            }
+            for column, definition in cfg_migrations.items():
+                if column not in cfg_columns:
+                    conn.execute(text(f"ALTER TABLE {q_cfg} ADD COLUMN `{column}` {definition}"))
             if "observed_snapshot_table" not in cfg_columns:
                 conn.execute(text(f"ALTER TABLE {q_cfg} ADD COLUMN `observed_snapshot_table` VARCHAR(128) NULL"))
             if "application_status" not in chg_columns:
@@ -152,7 +171,10 @@ def get_sync_config(engine: Engine, database: str, workspace_table: str) -> Opti
         SELECT sync_config_id, workspace_table, source_db, source_table,
                snapshot_table, primary_key_columns, last_successful_sync,
                last_sync_status, sync_enabled, created_at, updated_at
-               , observed_snapshot_table
+               , observed_snapshot_table, monitoring_enabled,
+               monitoring_interval_seconds, last_monitoring_at,
+               monitor_last_inserted_count, monitor_last_updated_count,
+               monitor_last_deleted_count, monitor_last_error
         FROM {q_cfg}
         WHERE workspace_table = :ws
         LIMIT 1
@@ -190,6 +212,13 @@ def get_sync_config(engine: Engine, database: str, workspace_table: str) -> Opti
                 sync_enabled=bool(row[8]),
                 created_at=row[9],
                 updated_at=row[10],
+                monitoring_enabled=bool(row[12]),
+                monitoring_interval_seconds=int(row[13] or 60),
+                last_monitoring_at=row[14],
+                monitor_last_inserted_count=int(row[15] or 0),
+                monitor_last_updated_count=int(row[16] or 0),
+                monitor_last_deleted_count=int(row[17] or 0),
+                monitor_last_error=row[18],
             )
     except SQLAlchemyError as exc:
         logger.error("Error fetching sync config for '%s': %s", workspace_table, str(exc))
@@ -205,10 +234,15 @@ def save_sync_config(engine: Engine, database: str, config: SyncConfig) -> None:
         INSERT INTO {q_cfg} (
             sync_config_id, workspace_table, source_db, source_table,
             snapshot_table, observed_snapshot_table, primary_key_columns, last_successful_sync,
-            last_sync_status, sync_enabled, created_at, updated_at
+            last_sync_status, sync_enabled, monitoring_enabled,
+            monitoring_interval_seconds, last_monitoring_at,
+            monitor_last_inserted_count, monitor_last_updated_count,
+            monitor_last_deleted_count, monitor_last_error, created_at, updated_at
         ) VALUES (
             :cfg_id, :ws, :s_db, :s_tbl, :snap, :observed, :pks, :last_sync,
-            :status, :enabled, :created, :updated
+            :status, :enabled, :monitoring_enabled, :monitor_interval,
+            :last_monitoring, :monitor_ins, :monitor_upd, :monitor_del,
+            :monitor_error, :created, :updated
         ) ON DUPLICATE KEY UPDATE
             snapshot_table = VALUES(snapshot_table),
             observed_snapshot_table = VALUES(observed_snapshot_table),
@@ -230,12 +264,76 @@ def save_sync_config(engine: Engine, database: str, config: SyncConfig) -> None:
         "last_sync": config.last_successful_sync,
         "status": config.last_sync_status.value if isinstance(config.last_sync_status, SyncStatus) else str(config.last_sync_status),
         "enabled": 1 if config.sync_enabled else 0,
+        "monitoring_enabled": 1 if config.monitoring_enabled else 0,
+        "monitor_interval": config.monitoring_interval_seconds,
+        "last_monitoring": config.last_monitoring_at,
+        "monitor_ins": config.monitor_last_inserted_count,
+        "monitor_upd": config.monitor_last_updated_count,
+        "monitor_del": config.monitor_last_deleted_count,
+        "monitor_error": config.monitor_last_error,
         "created": config.created_at,
         "updated": datetime.now(),
     }
 
     with engine.connect() as conn:
         conn.execute(sql, params)
+        conn.commit()
+
+
+def record_monitoring_result(
+    engine: Engine,
+    database: str,
+    workspace_table: str,
+    checked_at: datetime,
+    inserted_count: int,
+    updated_count: int,
+    deleted_count: int,
+    error: Optional[str] = None,
+) -> None:
+    """Persist the most recent scheduled detection without touching its settings."""
+    ensure_metadata_tables(engine, database)
+    q_cfg = _quote_table(database, TABLE_SYNC_CONFIG)
+    with engine.connect() as conn:
+        conn.execute(text(f"""UPDATE {q_cfg} SET
+            last_monitoring_at = :checked,
+            monitor_last_inserted_count = :ins,
+            monitor_last_updated_count = :upd,
+            monitor_last_deleted_count = :del,
+            monitor_last_error = :err,
+            updated_at = :updated
+            WHERE workspace_table = :ws"""), {
+            "checked": checked_at,
+            "ins": inserted_count,
+            "upd": updated_count,
+            "del": deleted_count,
+            "err": error[:4000] if error else None,
+            "updated": datetime.now(),
+            "ws": workspace_table,
+        })
+        conn.commit()
+
+
+def update_monitoring_settings(
+    engine: Engine,
+    database: str,
+    workspace_table: str,
+    enabled: bool,
+    interval_seconds: int,
+) -> None:
+    """Update only the monitoring controls without overwriting sync state."""
+    ensure_metadata_tables(engine, database)
+    q_cfg = _quote_table(database, TABLE_SYNC_CONFIG)
+    with engine.connect() as conn:
+        conn.execute(text(f"""UPDATE {q_cfg}
+            SET monitoring_enabled = :enabled,
+                monitoring_interval_seconds = :interval,
+                updated_at = :updated
+            WHERE workspace_table = :ws"""), {
+            "enabled": 1 if enabled else 0,
+            "interval": max(30, int(interval_seconds)),
+            "updated": datetime.now(),
+            "ws": workspace_table,
+        })
         conn.commit()
 
 
